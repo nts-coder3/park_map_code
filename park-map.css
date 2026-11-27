@@ -8,7 +8,7 @@
   --color-sage-strong: #dfead7;
   --color-border: #dfe8dc;
   --color-text: #183228;
-  --color-text-muted: #68766d;
+  --color-text-muted: #56645b;
   --color-warm: #d7eaad;
   --shadow-card: 0 2px 8px rgba(20, 55, 35, 0.06);
   --shadow-floating: 0 8px 24px rgba(17, 42, 31, 0.12);
@@ -21,6 +21,10 @@
 
 * { box-sizing: border-box; }
 html { scroll-behavior: smooth; }
+h1, h2, h3 { text-wrap: balance; }
+/* The longhand: the "text-wrap" shorthand would also reset white-space: nowrap that a
+   paragraph inherits (Leaflet measures its popups that way) and make the popups too narrow. */
+p, li { text-wrap-style: pretty; }
 body {
   margin: 0;
   background: var(--color-background);
@@ -32,6 +36,11 @@ body {
 a { color: inherit; text-decoration: none; }
 button, input, select { font: inherit; }
 button { cursor: pointer; }
+a:focus-visible, button:focus-visible, select:focus-visible, [tabindex]:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+.site-header a:focus-visible { outline-color: #f4fbf0; }
 
 .site-header {
   height: var(--header-height);
@@ -55,6 +64,7 @@ button { cursor: pointer; }
   font-size: 1.05rem;
   font-weight: 700;
   letter-spacing: 0.02em;
+  white-space: nowrap;
 }
 .brand-mark {
   display: inline-grid;
@@ -80,6 +90,7 @@ button { cursor: pointer; }
   font-size: 0.93rem;
   font-weight: 600;
   letter-spacing: 0.01em;
+  white-space: nowrap;
 }
 .nav-link.active {
   color: #f4fbf0;
@@ -116,6 +127,7 @@ button { cursor: pointer; }
   touch-action: none;
   outline: none;
 }
+.sidebar-resizer:focus-visible { outline: none; } /* it shows focus with its own handle, below */
 .sidebar-resizer::before {
   position: absolute;
   inset: 0 4px;
@@ -178,9 +190,14 @@ body.is-sidebar-resizing {
   width: 100%;
   background: transparent;
   color: var(--color-text);
-  font-size: 0.95rem;
+  font-size: 1rem;
 }
-.search-wrap input::placeholder { color: #7a8a7f; }
+.search-wrap:focus-within {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+.search-wrap input:focus-visible { outline: 0; }
+.search-wrap input::placeholder { color: var(--color-text-muted); }
 .search-icon {
   width: 18px;
   height: 18px;
@@ -271,8 +288,9 @@ body.is-sidebar-resizing {
   box-shadow: var(--shadow-card);
   transition: border-color 0.2s ease, transform 0.2s ease, box-shadow 0.2s ease;
 }
+.park-card[hidden] { display: none; }
 .park-card:hover { transform: translateY(-1px); }
-.park-card:focus-visible { outline: 2px solid rgba(27,74,55,0.3); outline-offset: 2px; }
+.park-card:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }
 .park-card.is-selected,
 .park-card.is-recommended {
   border-color: #9fc2a4;
@@ -303,7 +321,7 @@ body.is-sidebar-resizing {
   border-radius: 999px;
   background: transparent;
   color: #4a7057;
-  font-size: 0.65rem;
+  font-size: 0.75rem;
   font-weight: 700;
   letter-spacing: 0.03em;
   text-transform: uppercase;
@@ -320,7 +338,7 @@ body.is-sidebar-resizing {
 .park-card .description {
   margin: 0;
   color: var(--color-text-muted);
-  font-size: 0.8rem;
+  font-size: 0.875rem;
   line-height: 1.5;
 }
 .park-card .description { margin-top: 4px; }
@@ -337,7 +355,7 @@ body.is-sidebar-resizing {
   border-radius: 999px;
   background: #eaf5eb;
   color: var(--color-primary);
-  font-size: 0.7rem;
+  font-size: 0.8rem;
   font-weight: 600;
 }
 .park-details {
@@ -350,8 +368,11 @@ body.is-sidebar-resizing {
   border-radius: 18px;
   box-shadow: var(--shadow-floating);
   padding: 18px 18px 16px;
+  /* the Leaflet panes use 400 to 700 and its controls 1000 */
+  z-index: 1000;
 }
 .park-details[hidden] { display: none; }
+.park-details-section[hidden] { display: none; }
 .park-details-heading {
   display: flex;
   align-items: flex-start;
@@ -365,6 +386,12 @@ body.is-sidebar-resizing {
   letter-spacing: -0.05em;
 }
 .park-details-close {
+  display: grid;
+  flex-shrink: 0;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  margin: -8px -8px 0 0;
   border: 0;
   background: transparent;
   color: #4c6658;
@@ -402,12 +429,13 @@ body.is-sidebar-resizing {
   border-radius: 999px;
   background: #edf5ed;
   color: var(--color-primary);
-  font-size: 0.72rem;
+  font-size: 0.8rem;
   font-weight: 600;
 }
 .park-details-events {
   padding-left: 18px;
 }
+.park-details-website[hidden] { display: none; }
 .park-details-website {
   display: inline-flex;
   min-height: 42px;
@@ -453,14 +481,128 @@ body.is-sidebar-resizing {
 }
 .map-status {
   position: absolute;
-  left: 16px;
-  top: 16px;
+  left: 62px;
+  top: 10px;
   z-index: 500;
-  border-radius: 999px;
+  max-width: calc(100% - 134px);
+  border-radius: 18px;
   background: rgba(255,255,255,0.9);
   padding: 8px 12px;
   font-size: 0.8rem;
   color: var(--color-text);
+}
+.map-status[hidden] { display: none; }
+.leaflet-container .user-location-control {
+  border: 0;
+  border-radius: 10px;
+  background: var(--color-surface);
+  box-shadow: var(--shadow-card);
+}
+.user-location-button {
+  display: grid;
+  width: 34px;
+  height: 34px;
+  place-items: center;
+  border: 0;
+  border-radius: 8px;
+  background: var(--color-surface);
+  color: var(--color-primary);
+}
+.user-location-button:hover { background: var(--color-sage); }
+.user-location-button svg {
+  width: 20px;
+  height: 20px;
+}
+.user-location-icon {
+  border: 0;
+  background: transparent;
+}
+.user-location-dot {
+  display: block;
+  width: 22px;
+  height: 22px;
+  border: 4px solid white;
+  border-radius: 50%;
+  background: #2675d8;
+  box-shadow: 0 0 0 5px rgb(38 117 216 / 25%), 0 2px 7px rgb(25 55 92 / 40%);
+}
+.user-location-popup {
+  margin: 0;
+  color: #23558e;
+  font-size: 0.8rem;
+  font-weight: 700;
+}
+.park-marker-icon {
+  border: 0;
+  background: transparent;
+}
+.park-pin {
+  position: relative;
+  display: grid;
+  width: 38px;
+  height: 44px;
+  place-items: start center;
+  filter: drop-shadow(0 3px 3px rgb(24 50 40 / 28%));
+}
+.park-pin::after {
+  position: absolute;
+  z-index: -1;
+  bottom: 5px;
+  left: 13px;
+  width: 12px;
+  height: 12px;
+  border: 2px solid white;
+  border-top: 0;
+  border-left: 0;
+  background: var(--color-primary);
+  content: "";
+  transform: rotate(45deg);
+}
+.park-pin__body {
+  z-index: 1;
+  display: grid;
+  width: 38px;
+  height: 38px;
+  place-items: center;
+  border: 3px solid white;
+  border-radius: 50%;
+  background: var(--color-primary);
+}
+.park-pin__body svg {
+  width: 18px;
+  height: 18px;
+}
+.park-pin--recommended::after,
+.park-pin--recommended .park-pin__body {
+  background: #b7791f;
+}
+.map-popup-title {
+  margin: 0 0 3px;
+  color: var(--color-text);
+  font-size: 1rem;
+  font-weight: 700;
+}
+.map-popup-location,
+.map-popup-address {
+  margin: 4px 0 0;
+  color: var(--color-text-muted);
+  font-size: 0.8rem;
+}
+.map-popup-recommended {
+  margin: 7px 0 0;
+  color: #7d5f19;
+  font-size: 0.8rem;
+  font-weight: 700;
+}
+.recommended-badge {
+  padding: 4px 8px;
+  border-radius: 999px;
+  background: #fff5d8;
+  color: #7d5f19;
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  white-space: nowrap;
 }
 .empty-state {
   display: none;
@@ -613,16 +755,25 @@ body.is-sidebar-resizing {
   display: grid;
   gap: 10px;
 }
+.search-result-list {
+  max-height: min(560px, 70vh);
+  overflow-y: auto;
+}
 .search-result-list li {
+  border: 1px solid var(--color-border);
+  border-radius: 12px;
+  background: rgba(255,255,255,0.8);
+}
+.search-result-list li.no-results { padding: 12px 10px; }
+.search-result-list a {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 16px;
   padding: 12px 10px;
-  border: 1px solid var(--color-border);
   border-radius: 12px;
-  background: rgba(255,255,255,0.8);
 }
+.search-result-list a:hover { background: var(--color-sage); }
 .search-result-list strong {
   font-size: 1rem;
 }
@@ -707,9 +858,9 @@ input[type="text"], input[type="email"], input[type="number"], select {
   background: rgba(255,255,255,0.9);
   color: var(--color-text);
 }
-input:focus, select:focus {
-  outline: 3px solid rgba(26, 98, 72, 0.14);
-  outline-offset: 1px;
+input:focus-visible, select:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
 }
 .help-text {
   margin: 6px 0 0;
@@ -750,6 +901,10 @@ input:focus, select:focus {
   background: rgba(241,247,240,0.7);
   text-align: center;
   padding: 12px;
+}
+.upload-box:focus-within {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
 }
 .upload-box input {
   position: absolute;
@@ -810,7 +965,19 @@ input:focus, select:focus {
   }
   .sidebar-resizer { display: none; }
   .sidebar { border-right: 0; border-bottom: 1px solid var(--color-border); }
-  .map-panel { min-height: 420px; }
+  /* The map comes first, at a height of its own, so it is on the first screen and the
+     cards that the script adds below it do not push it down. */
+  .map-panel {
+    order: -1;
+    height: 55vh;
+    height: 55svh;
+    min-height: 360px;
+    max-height: 560px;
+  }
+  .park-details {
+    max-height: calc(100% - 36px);
+    overflow: auto;
+  }
   .all-parks-grid { grid-template-columns: repeat(2, minmax(0,1fr)); }
   .search-layout { grid-template-columns: 1fr; }
   .amenities-options { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -829,4 +996,30 @@ input:focus, select:focus {
   .hero-art { width: 100%; }
   .application-card { padding: 20px 18px 18px; }
   .amenities-options { grid-template-columns: 1fr; }
+}
+
+/* Phones: the brand on one row, the four links on the next, none of them wrapping. */
+@media (max-width: 560px) {
+  .site-header { height: auto; }
+  .topbar {
+    flex-wrap: wrap;
+    height: auto;
+    padding: 6px 12px 0;
+  }
+  .brand { min-height: 36px; }
+  .main-nav {
+    width: 100%;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .nav-link { height: 44px; }
+}
+@media (max-width: 360px) {
+  .nav-link { font-size: 0.75rem; }
+  .main-nav { gap: 6px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  *, *::before, *::after { transition: none !important; }
 }

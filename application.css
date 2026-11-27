@@ -6,7 +6,7 @@
   --color-sage: #eaf0e6;
   --color-border: #dfe8dc;
   --color-text: #183228;
-  --color-text-muted: #68776d;
+  --color-text-muted: #56645b;
   --shadow-card: 0 2px 8px rgba(20, 55, 35, 0.06);
   --radius-lg: 16px;
   --radius-md: 12px;
@@ -14,6 +14,10 @@
 
 * { box-sizing: border-box; }
 html { scroll-behavior: smooth; }
+h1, h2, h3 { text-wrap: balance; }
+/* The longhand: the "text-wrap" shorthand would also reset white-space: nowrap that a
+   paragraph inherits (Leaflet measures its popups that way) and make the popups too narrow. */
+p, li { text-wrap-style: pretty; }
 body {
   margin: 0;
   background:
@@ -26,6 +30,11 @@ body {
 a { color: inherit; text-decoration: none; }
 button, input, select { font: inherit; }
 button { cursor: pointer; }
+a:focus-visible, button:focus-visible, select:focus-visible, [tabindex]:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+.site-header a:focus-visible { outline-color: #f4fbf0; }
 
 .site-header {
   height: 64px;
@@ -47,15 +56,18 @@ button { cursor: pointer; }
   gap: 10px;
   font-size: 1.05rem;
   font-weight: 700;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
 }
 .brand-mark {
   display: inline-grid;
   place-items: center;
-  width: 25px;
-  height: 25px;
+  width: 26px;
+  height: 26px;
   border-radius: 9px;
   background: rgba(255,255,255,0.12);
-  font-size: 1rem;
+  font-size: 1.1rem;
+  line-height: 1;
 }
 .main-nav {
   display: flex;
@@ -70,6 +82,8 @@ button { cursor: pointer; }
   color: rgba(255,255,255,0.8);
   font-size: 0.93rem;
   font-weight: 600;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
 }
 .nav-link.active {
   color: #f5fbf2;
@@ -165,9 +179,9 @@ input[type="text"], input[type="email"], input[type="number"], select {
   background: rgba(255,255,255,0.88);
   color: var(--color-text);
 }
-input:focus, select:focus {
-  outline: 3px solid rgba(26, 98, 72, 0.14);
-  outline-offset: 1px;
+input:focus-visible, select:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
 }
 .help-text {
   margin: 6px 0 0;
@@ -213,6 +227,10 @@ input:focus, select:focus {
   text-align: center;
   padding: 16px 20px;
 }
+.upload-box:focus-within {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
 .upload-box input {
   position: absolute;
   inset: 0;
@@ -226,6 +244,21 @@ input:focus, select:focus {
   font-size: 0.9rem;
 }
 .image-field { margin-top: 10px; }
+.image-list {
+  margin: 10px 0 0;
+  padding: 0;
+  list-style: none;
+  color: var(--color-text);
+  font-size: 0.875rem;
+}
+.image-list li {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 4px 0;
+  overflow-wrap: anywhere;
+}
+.image-list span { color: var(--color-text-muted); white-space: nowrap; }
 .submit-button {
   width: 100%;
   min-height: 52px;
@@ -264,9 +297,35 @@ input:focus, select:focus {
 @media (max-width: 720px) {
   .topbar { padding: 0 16px; }
   .brand { font-size: 0.8rem; }
-  .main-nav { gap: 12px; }
-  .nav-link { font-size: 0.74rem; }
+  .main-nav { gap: 16px; }
+  .nav-link { font-size: 0.8rem; }
   .field-grid--two, .amenities-options { grid-template-columns: 1fr; }
   .application-card { padding: 18px 16px; }
   .card-intro { align-items: flex-start; }
+}
+
+/* Phones: the brand on one row, the four links on the next, none of them wrapping. */
+@media (max-width: 560px) {
+  .site-header { height: auto; }
+  .topbar {
+    flex-wrap: wrap;
+    height: auto;
+    padding: 6px 12px 0;
+  }
+  .brand { min-height: 36px; }
+  .main-nav {
+    width: 100%;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .nav-link { height: 44px; }
+}
+@media (max-width: 360px) {
+  .nav-link { font-size: 0.75rem; }
+  .main-nav { gap: 6px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  *, *::before, *::after { transition: none !important; }
 }

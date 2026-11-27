@@ -8,6 +8,31 @@
     const otherAmenityInput = document.getElementById("other-amenity");
     const submitButton = applicationForm.querySelector('button[type="submit"]');
     const formMessage = document.getElementById("form-message");
+    const imageList = document.getElementById("image-list");
+    const FALLBACK_ERROR = "The application could not be submitted. Please try again.";
+
+    // Messages from our own server and our own file checks are shown as they are. Anything
+    // else ("Failed to fetch", a proxy's HTML error page) is not for the visitor to read.
+    class FormError extends Error {}
+
+    function formatSize(bytes) {
+      return bytes >= 1024 * 1024
+        ? `${(bytes / (1024 * 1024)).toFixed(1)} MB`
+        : `${Math.max(1, Math.round(bytes / 1024))} KB`;
+    }
+
+    // The chosen photos, by name and size, so the visitor can see the choice was made.
+    function renderChosenImages() {
+      imageList.replaceChildren();
+      Array.from(imageInput.files).forEach((file) => {
+        const item = document.createElement("li");
+        const size = document.createElement("span");
+        item.append(file.name);
+        size.textContent = formatSize(file.size);
+        item.append(size);
+        imageList.append(item);
+      });
+    }
 
     otherAmenityToggle.addEventListener("change", () => {
       otherAmenityField.hidden = !otherAmenityToggle.checked;
@@ -15,10 +40,17 @@
       if (!otherAmenityToggle.checked) otherAmenityInput.value = "";
     });
 
-    [addressInput, latitudeInput, longitudeInput].forEach((input) => {
-      input.addEventListener("input", () => input.setCustomValidity(""));
+    // The three location fields are checked together, so a message on one of them goes away
+    // when any of them changes. Otherwise the browser keeps refusing the form over the
+    // address even after both coordinates are filled in.
+    const locationInputs = [addressInput, latitudeInput, longitudeInput];
+    locationInputs.forEach((input) => {
+      input.addEventListener("input", () => locationInputs.forEach((field) => field.setCustomValidity("")));
     });
-    imageInput.addEventListener("change", () => imageInput.setCustomValidity(""));
+    imageInput.addEventListener("change", () => {
+      imageInput.setCustomValidity("");
+      renderChosenImages();
+    });
 
     applicationForm.addEventListener("submit", async (event) => {
       event.preventDefault();
@@ -79,7 +111,7 @@
             type: image.type,
             data: String(reader.result).split(",")[1]
           });
-          reader.onerror = () => reject(new Error(`Could not read ${image.name}.`));
+          reader.onerror = () => reject(new FormError(`Could not read ${image.name}.`));
           reader.readAsDataURL(image);
         })));
         const response = await fetch("/api/applications", {
@@ -98,18 +130,27 @@
             images
           })
         });
-        const result = await response.json();
+        let result = null;
+        try {
+          result = await response.json();
+        } catch (parseError) {
+          result = null; // not JSON: for example the host's error page
+        }
         if (!response.ok) {
-          throw new Error(result.error || "The application could not be submitted. Please try again.");
+          throw new FormError((result && result.error) || FALLBACK_ERROR);
+        }
+        if (!result || !result.id) {
+          throw new FormError(FALLBACK_ERROR);
         }
 
         formMessage.textContent = "Application submitted for review. We’ll email you when a decision is made.";
         formMessage.hidden = false;
         applicationForm.reset();
+        renderChosenImages();
         otherAmenityField.hidden = true;
         otherAmenityInput.required = false;
       } catch (error) {
-        formMessage.textContent = error.message || "The application could not be submitted. Please try again.";
+        formMessage.textContent = error instanceof FormError ? error.message : FALLBACK_ERROR;
         formMessage.classList.add("form-message--error");
         formMessage.hidden = false;
       } finally {

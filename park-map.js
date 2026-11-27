@@ -1,11 +1,12 @@
     const searchInput = document.getElementById("park-search");
     const searchTags = document.getElementById("search-tags");
     const cityFilter = document.getElementById("city-filter");
+    const amenityFilter = document.getElementById("amenity-filter");
     const clearFiltersButton = document.getElementById("clear-filters");
     const parkCount = document.getElementById("park-count");
     const emptyState = document.getElementById("empty-state");
     const mapStatus = document.getElementById("map-status");
-    const mapSection = document.querySelector(".map-panel");
+    const mapSection = document.querySelector(".map-panel") || document.querySelector(".map-preview");
     const parkGrid = document.getElementById("park-grid");
     const parkDetails = document.getElementById("park-details");
     const parkDetailsTitle = document.getElementById("park-details-title");
@@ -14,7 +15,6 @@
     const parkDetailsAddress = document.getElementById("park-details-address");
     const parkDetailsAmenities = document.getElementById("park-details-amenities");
     const parkDetailsEvents = document.getElementById("park-details-events");
-    const parkDetailsNoEvents = document.createElement("li");
     const parkDetailsWebsite = document.getElementById("park-details-website");
     const parkDetailsNoWebsite = document.getElementById("park-details-no-website");
     const activeAmenityTags = new Set();
@@ -1536,6 +1536,8 @@
         .replace(/Other notes/gi, "")
         .replace(/Playground\s+2-5/gi, "Playground ages 2-5")
         .replace(/Playground\s+5-12/gi, "Playground ages 5-12")
+        .replace(/Pickle\s+ball/gi, "Pickleball")
+        .replace(/Gateway arbor\s*\/\s*monument/gi, "Gateway arbor monument")
         .replace(/\s+/g, " ")
         .replace(/[\s,;]+$/g, "")
         .trim();
@@ -1583,7 +1585,7 @@
       const region = park.region || "Bay Area";
       const address = park.address || `${city} park`;
       const amenities = Array.isArray(park.amenities) && park.amenities.length ? [...park.amenities] : ["Park"];
-      const sportsFacilities = amenities.filter((amenity) => /(field|court|track|park|pool)/i.test(amenity));
+      const sportsFacilities = amenities.filter((amenity) => /\b(?:field|court|track|pool|skate park)\b/i.test(amenity));
       const isParksPage = document.body.dataset.page === "parks";
       const card = document.createElement(isParksPage ? "article" : "a");
       const cardTop = document.createElement("div");
@@ -1604,6 +1606,7 @@
       card.dataset.lng = String(park.lng);
       card.dataset.city = city;
       card.dataset.address = address;
+      card.dataset.amenities = amenities.join("\n");
       if (sportsFacilities.length > 0) {
         card.dataset.sports = sportsFacilities.join(", ");
       }
@@ -1644,13 +1647,22 @@
       return card;
     }
 
+    // The All Parks page says "Park Name (A-Z)", so it lists the parks that way.
+    const listedParks = document.body.dataset.page === "parks"
+      ? [...sanitizedParks].sort((left, right) => left.name.localeCompare(right.name))
+      : sanitizedParks;
     if (parkGrid) {
-      sanitizedParks.forEach((park, index) => {
+      listedParks.forEach((park, index) => {
         parkGrid.append(createParkCard(park, index));
       });
     }
 
-    const parkCards = parkGrid ? Array.from(document.querySelectorAll(".park-card")) : [];
+    // The search page has no card grid, but its map and its results are driven by the same
+    // cards: one for each park, kept out of the page.
+    const searchPageCards = document.body.dataset.page === "search"
+      ? sanitizedParks.map((park, index) => createParkCard(park, index))
+      : [];
+    const parkCards = parkGrid ? Array.from(document.querySelectorAll(".park-card")) : searchPageCards;
     const defaultLocation = { lat: 37.7749, lng: -122.4194 };
     const parkMarkers = [];
     let parkMap;
@@ -1728,7 +1740,8 @@
         .map((card) => (card.dataset.city || "").trim())
         .filter(Boolean))).sort((left, right) => left.localeCompare(right));
 
-      cityFilter.innerHTML = '<option value="">All cities</option>';
+      const allCities = cityFilter.querySelector('option[value=""]');
+      cityFilter.replaceChildren(...(allCities ? [allCities] : []));
       cities.forEach((city) => {
         const option = document.createElement("option");
         option.value = city;
@@ -1737,11 +1750,33 @@
       });
     }
 
+    function populateAmenityFilter() {
+      const allAmenities = amenityFilter && amenityFilter.querySelector('option[value=""]');
+      if (!allAmenities) return;
+      const labels = new Map();
+      sanitizedParks.forEach((park) => {
+        park.amenities.forEach((amenity) => labels.set(amenity.toLowerCase(), amenity));
+      });
+
+      amenityFilter.replaceChildren(allAmenities);
+      Array.from(labels.values()).sort((left, right) => left.localeCompare(right)).forEach((amenity) => {
+        const option = document.createElement("option");
+        option.value = amenity;
+        option.textContent = amenity;
+        amenityFilter.append(option);
+      });
+    }
+
     function initSearchPage() {
       const queryInput = document.getElementById("park-search");
       const resultsList = document.getElementById("park-results");
       const filterResults = document.getElementById("filter-results");
       if (!queryInput || !resultsList || !filterResults) return;
+
+      const searchButton = document.querySelector(".search-button");
+      const clearButton = document.querySelector(".filter-panel .clear-button");
+      const amenityBoxes = Array.from(document.querySelectorAll('.filter-panel .checkbox-list input[type="checkbox"]'));
+      const cityBoxes = Array.from(document.querySelectorAll('.filter-panel .city-block input[type="checkbox"]'));
 
       const amenitySet = new Set();
       sanitizedParks.forEach(function (park) {
@@ -1755,8 +1790,12 @@
 
       const updateResults = () => {
         const query = queryInput.value.trim().toLowerCase();
-        const matchingParks = sanitizedParks.filter((park) => {
-          if (!query) return true;
+        // each amenity box names a word to look for in the parks' amenities (data-match)
+        const wantedAmenities = amenityBoxes.filter((box) => box.checked).map((box) => box.dataset.match);
+        const wantedCities = cityBoxes.filter((box) => box.checked).map((box) => box.parentElement.textContent.trim().toLowerCase());
+
+        const matchingParks = [];
+        sanitizedParks.forEach((park, index) => {
           const haystack = [
             park.name,
             park.city,
@@ -1764,8 +1803,15 @@
             park.category,
             ...park.amenities
           ].join(" ").toLowerCase();
-          return haystack.includes(query);
+          const matches = (!query || haystack.includes(query))
+            && wantedAmenities.every((term) => park.amenities.some((amenity) => amenity.toLowerCase().includes(term)))
+            && (wantedCities.length === 0 || wantedCities.includes(park.city.toLowerCase()));
+          // the card is what the map's pins follow
+          parkCards[index].hidden = !matches;
+          if (matches) matchingParks.push({ park, card: parkCards[index] });
         });
+
+        parkCount.textContent = `${matchingParks.length} matching ${matchingParks.length === 1 ? "park" : "parks"}`;
 
         const matchingAmenities = amenityOptions.filter((amenity) => {
           if (!query) return true;
@@ -1779,16 +1825,26 @@
           emptyItem.textContent = "No parks match that search yet.";
           resultsList.append(emptyItem);
         } else {
-          matchingParks.slice(0, 10).forEach((park) => {
+          matchingParks.forEach(({ park, card }) => {
             const item = document.createElement("li");
+            const link = document.createElement("a");
             const title = document.createElement("strong");
             title.textContent = park.name;
             const details = document.createElement("span");
             details.textContent = `${park.city} • ${park.amenities.slice(0, 3).join(" • ") || "Park amenities"}`;
-            item.append(title, details);
+            link.href = "#park-map";
+            // the same as clicking the park's card on the map page: fly to its pin
+            link.addEventListener("click", (event) => {
+              event.preventDefault();
+              card.click();
+            });
+            link.append(title, details);
+            item.append(link);
             resultsList.append(item);
           });
         }
+
+        scheduleMarkerUpdate();
 
         filterResults.innerHTML = "";
         if (matchingAmenities.length === 0) {
@@ -1814,6 +1870,23 @@
       };
 
       queryInput.addEventListener("input", updateResults);
+      queryInput.addEventListener("keydown", (event) => {
+        if (event.key === "Enter") updateResults();
+      });
+      if (searchButton) {
+        searchButton.addEventListener("click", updateResults);
+      }
+      amenityBoxes.concat(cityBoxes).forEach((box) => box.addEventListener("change", updateResults));
+      if (clearButton) {
+        clearButton.addEventListener("click", () => {
+          queryInput.value = "";
+          amenityBoxes.concat(cityBoxes).forEach((box) => {
+            box.checked = false;
+          });
+          updateResults();
+          queryInput.focus();
+        });
+      }
       const initialQuery = new URLSearchParams(window.location.search).get("q") || "";
       if (initialQuery) {
         queryInput.value = initialQuery;
@@ -1825,11 +1898,16 @@
       initSearchPage();
     } else if (document.body.dataset.page === "parks") {
       parkCount.textContent = `${parkCards.length} parks`;
+      populateCityFilter();
+      populateAmenityFilter();
       if (searchInput) {
         searchInput.addEventListener("input", applyParkFilters);
       }
       if (cityFilter) {
         cityFilter.addEventListener("change", applyParkFilters);
+      }
+      if (amenityFilter) {
+        amenityFilter.addEventListener("change", applyParkFilters);
       }
       applyParkFilters();
     } else {
@@ -1857,26 +1935,34 @@
       applyParkFilters();
     }
 
-    parkDetailsNoEvents.textContent = "No upcoming events listed.";
+    let parkDetailsOpener;
+    function closeParkDetails() {
+      if (!parkDetails || parkDetails.hidden) return;
+      parkDetails.hidden = true;
+      // back to where the visitor was, so the keyboard does not start over
+      if (parkDetailsOpener && document.contains(parkDetailsOpener)) {
+        parkDetailsOpener.focus({ preventScroll: true });
+      }
+      parkDetailsOpener = null;
+    }
     const parkDetailsCloseButton = document.getElementById("park-details-close");
     if (parkDetailsCloseButton) {
-      parkDetailsCloseButton.addEventListener("click", () => {
-        if (parkDetails) {
-          parkDetails.hidden = true;
-        }
-      });
+      parkDetailsCloseButton.addEventListener("click", closeParkDetails);
     }
+    document.addEventListener("keydown", (event) => {
+      if (event.key === "Escape" && parkDetails && !parkDetails.hidden) {
+        closeParkDetails();
+      }
+    });
 
-    function showParkDetails(card) {
+    function showParkDetails(card, opener) {
       if (!parkDetails || !parkDetailsTitle || !parkDetailsLocation || !parkDetailsDescription || !parkDetailsAddress || !parkDetailsAmenities || !parkDetailsEvents) {
         return;
       }
       parkDetailsTitle.textContent = card.querySelector("h2").textContent.trim();
       parkDetailsLocation.textContent = card.querySelector(".location").textContent.trim();
       parkDetailsDescription.textContent = card.querySelector(".description").textContent.trim();
-      parkDetailsAddress.textContent = card.dataset.address
-        ? `Address: ${card.dataset.address}`
-        : "No address listed.";
+      parkDetailsAddress.textContent = card.dataset.address || "No address listed.";
 
       parkDetailsAmenities.replaceChildren();
       const amenities = Array.from(card.querySelectorAll(".amenity"))
@@ -1906,9 +1992,9 @@
           item.textContent = event;
           parkDetailsEvents.append(item);
         });
-      } else {
-        parkDetailsEvents.append(parkDetailsNoEvents.cloneNode(true));
       }
+      // a section with nothing to show is left out, not shown with a "none" line
+      parkDetailsEvents.closest(".park-details-section").hidden = events.length === 0;
 
       let website;
       try {
@@ -1926,8 +2012,11 @@
         parkDetailsWebsite.hidden = true;
         parkDetailsNoWebsite.hidden = false;
       }
+      parkDetailsWebsite.closest(".park-details-section").hidden = !(website && (website.protocol === "https:" || website.protocol === "http:"));
 
+      parkDetailsOpener = opener || card;
       parkDetails.hidden = false;
+      parkDetailsTitle.focus({ preventScroll: true });
     }
 
     function distanceKmBetween(lat1, lng1, lat2, lng2) {
@@ -1938,6 +2027,12 @@
       const a = Math.pow(Math.sin(deltaLat / 2), 2)
         + Math.pow(Math.sin(deltaLng / 2), 2) * Math.cos(toRadians(lat1)) * Math.cos(toRadians(lat2));
       return 2 * earthRadiusKm * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+    }
+
+    // Visitors from far away (another state or country) get the map as it is: no
+    // "8625 km away" and no flight to where they are.
+    function isNearParks(location) {
+      return parkCards.some((card) => distanceKmBetween(location.lat, location.lng, Number(card.dataset.lat), Number(card.dataset.lng)) <= 150);
     }
 
     function highlightRecommendedParks(location) {
@@ -2016,21 +2111,15 @@
       applyParkFilters();
     }
 
+    // A chip inside a card is a shortcut for pointer users. It is not a button: it sits inside
+    // the card's link, and 400 extra tab stops made the map unreachable by keyboard. The same
+    // filters are real buttons in the sidebar.
     function attachAmenityClickHandler(tag) {
       const label = tag.textContent.trim();
-      tag.setAttribute("role", "button");
-      tag.setAttribute("tabindex", "0");
-      tag.setAttribute("aria-pressed", String(activeAmenityTags.has(label.toLowerCase())));
       tag.addEventListener("click", (event) => {
         event.preventDefault();
         event.stopPropagation();
         toggleAmenityFilter(label);
-      });
-      tag.addEventListener("keydown", (event) => {
-        if (event.key === "Enter" || event.key === " ") {
-          event.preventDefault();
-          toggleAmenityFilter(label);
-        }
       });
     }
 
@@ -2070,7 +2159,6 @@
           const term = label.toLowerCase();
           const selected = activeAmenityTags.has(term);
           tag.classList.toggle("is-selected", selected);
-          tag.setAttribute("aria-pressed", String(selected));
         });
       });
     }
@@ -2080,6 +2168,7 @@
 
       const query = searchInput.value.trim().toLowerCase();
       const selectedCity = cityFilter ? cityFilter.value.trim().toLowerCase() : "";
+      const selectedAmenity = amenityFilter ? amenityFilter.value.trim().toLowerCase() : "";
       const activeFilters = [...activeAmenityTags];
       let visibleCount = 0;
 
@@ -2089,7 +2178,8 @@
         const matchesQuery = !query || text.includes(query);
         const matchesCity = !selectedCity || city === selectedCity;
         const matchesAmenities = activeFilters.length === 0 || activeFilters.every((term) => text.includes(term));
-        const matches = matchesQuery && matchesCity && matchesAmenities;
+        const matchesAmenity = !selectedAmenity || (card.dataset.amenities || "").toLowerCase().split("\n").includes(selectedAmenity);
+        const matches = matchesQuery && matchesCity && matchesAmenities && matchesAmenity;
         card.hidden = !matches;
         if (matches) visibleCount += 1;
       });
@@ -2101,23 +2191,46 @@
         emptyState.style.display = visibleCount === 0 ? "block" : "none";
       }
 
-      if (markerLayer) {
-        window.clearTimeout(markerUpdateTimer);
-        markerUpdateTimer = window.setTimeout(() => {
-          updateParkMarkerLayers();
-        }, 120);
+      scheduleMarkerUpdate();
+    }
+
+    function scheduleMarkerUpdate() {
+      if (!markerLayer) return;
+      window.clearTimeout(markerUpdateTimer);
+      markerUpdateTimer = window.setTimeout(() => {
+        updateParkMarkerLayers();
+      }, 120);
+    }
+
+    if (document.body.dataset.page !== "search") {
+      parkCount.textContent = `${parkCards.length} parks`;
+    }
+    // The location messages go away by themselves; a map that could not load stays announced.
+    let mapStatusTimer;
+    function showMapStatus(message, hideAfterMs) {
+      if (!mapStatus) return;
+      mapStatus.textContent = message;
+      mapStatus.hidden = false;
+      window.clearTimeout(mapStatusTimer);
+      if (hideAfterMs) {
+        mapStatusTimer = window.setTimeout(() => {
+          mapStatus.hidden = true;
+        }, hideAfterMs);
       }
     }
 
-    parkCount.textContent = `${parkCards.length} parks`;
     const mapContainer = document.getElementById("park-map");
     if (mapContainer && (!window.L || !L.markerClusterGroup)) {
-      if (mapStatus) {
-        mapStatus.textContent = "The interactive map could not load. Check your internet connection and refresh the page.";
-        mapStatus.hidden = false;
-      }
+      showMapStatus("The interactive map could not load. Check your internet connection and refresh the page.");
     } else if (mapContainer) {
-      parkMap = L.map("park-map", { maxZoom: 19 }).setView([37.72, -122.23], 9);
+      // Start on the parks themselves: a first view somewhere else downloads map tiles that
+      // are thrown away a moment later.
+      parkMap = L.map("park-map", { maxZoom: 19 });
+      if (parkCards.length) {
+        parkMap.fitBounds(L.latLngBounds(parkCards.map((card) => [Number(card.dataset.lat), Number(card.dataset.lng)])).pad(0.12));
+      } else {
+        parkMap.setView([defaultLocation.lat, defaultLocation.lng], 9);
+      }
       markerLayer = L.markerClusterGroup({ chunkedLoading: true }).addTo(parkMap);
       recommendedMarkerLayer = L.layerGroup().addTo(parkMap);
 
@@ -2174,7 +2287,9 @@
       function showUserLocation(coords, shouldRecenter) {
         userLocation = { lat: coords.latitude, lng: coords.longitude };
         const position = [userLocation.lat, userLocation.lng];
-        highlightRecommendedParks(userLocation);
+        if (isNearParks(userLocation)) {
+          highlightRecommendedParks(userLocation);
+        }
 
         if (userLocationMarker) {
           userLocationMarker.setLatLng(position);
@@ -2197,11 +2312,7 @@
 
       function locateUser(shouldRecenter) {
         if (!navigator.geolocation) {
-          highlightRecommendedParks(defaultLocation);
-          if (mapStatus) {
-            mapStatus.textContent = "Your browser does not support location services.";
-            mapStatus.hidden = false;
-          }
+          showMapStatus("Your browser does not support location services.", 10000);
           return;
         }
 
@@ -2215,16 +2326,12 @@
         navigator.geolocation.getCurrentPosition(
           ({ coords }) => {
             showUserLocation(coords, shouldRecenter);
-            if (!shouldRecenter) {
+            if (!shouldRecenter && isNearParks({ lat: coords.latitude, lng: coords.longitude })) {
               parkMap.flyTo([coords.latitude, coords.longitude], 9, { duration: 0.8 });
             }
           },
           () => {
-            highlightRecommendedParks(defaultLocation);
-            if (mapStatus) {
-              mapStatus.textContent = "Your location is unavailable. Check your browser permissions and try again.";
-              mapStatus.hidden = false;
-            }
+            showMapStatus("Your location is unavailable. Check your browser permissions and try again.", 10000);
           },
           { enableHighAccuracy: true, timeout: 8000, maximumAge: 120000 }
         );
@@ -2276,12 +2383,12 @@
           popup.append(popupSports);
         }
         marker.bindPopup(popup);
-        marker.on("click", () => showParkDetails(card));
+        marker.on("click", () => showParkDetails(card, marker.getElement()));
         parkMarkers.push({ card, marker, recommendationLabel });
 
         card.addEventListener("click", (event) => {
           event.preventDefault();
-          showParkDetails(card);
+          showParkDetails(card, card);
           const request = ++focusRequest;
           mapSection.scrollIntoView({
             behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth",
@@ -2334,6 +2441,10 @@
         parkMap.setView([defaultLocation.lat, defaultLocation.lng], 9);
       }
       window.setTimeout(() => parkMap.invalidateSize(), 0);
+
+      if (document.body.dataset.page === "search") {
+        updateParkMarkerLayers();
+      }
 
       if (document.body.dataset.page === "map") {
         locateUser(false);

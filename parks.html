@@ -4,16 +4,17 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="theme-color" content="#f4f6ef">
+  <meta name="description" content="Browse all parks in our Bay Area collection and discover the amenities each one offers.">
   <title>All Bay Area Parks</title>
   <link rel="stylesheet" href="park-map.css">
 </head>
 <body data-page="parks">
   <header class="site-header">
     <div class="topbar">
-      <div class="brand" aria-label="Bay Area Parks home">
+      <a class="brand" href="index.html" aria-label="Bay Area Parks home">
         <span class="brand-mark" aria-hidden="true">🌳</span>
         <span>Bay Area Parks</span>
-      </div>
+      </a>
       <nav class="main-nav" aria-label="Main navigation">
         <a class="nav-link" href="index.html">Explore Map</a>
         <a class="nav-link active" href="parks.html">All Parks</a>
@@ -88,7 +89,7 @@
     <div class="park-grid all-parks-grid" id="park-grid" aria-live="polite"></div>
     <div class="empty-state" id="empty-state" role="status">
       <strong>No parks found</strong>
-      The park list could not be loaded.
+      Try another park name, city, or amenity.
     </div>
   </main>
 
