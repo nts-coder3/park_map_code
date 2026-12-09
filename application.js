@@ -21,17 +21,60 @@
         : `${Math.max(1, Math.round(bytes / 1024))} KB`;
     }
 
-    // The chosen photos, by name and size, so the visitor can see the choice was made.
+    // A file input cannot drop one of its files by itself; a DataTransfer can hand it the
+    // rest. Browsers without it (very old ones) keep the list without Remove buttons.
+    const canRemoveImages = (() => {
+      try {
+        return typeof DataTransfer === "function" && Boolean(new DataTransfer().files);
+      } catch (error) {
+        return false;
+      }
+    })();
+
+    function removeImage(index) {
+      const remaining = new DataTransfer();
+      Array.from(imageInput.files).forEach((file, position) => {
+        if (position !== index) remaining.items.add(file);
+      });
+      imageInput.files = remaining.files;
+      imageInput.setCustomValidity("");
+      renderChosenImages();
+      // keep the keyboard where it was: on the next Remove button, or back on the picker
+      const buttons = imageList.querySelectorAll(".image-remove");
+      (buttons[Math.min(index, buttons.length - 1)] || imageInput).focus();
+    }
+
+    // The chosen photos, by name and size, so the visitor can see the choice was made,
+    // each with a button that takes it off the list.
     function renderChosenImages() {
       imageList.replaceChildren();
-      Array.from(imageInput.files).forEach((file) => {
+      Array.from(imageInput.files).forEach((file, index) => {
         const item = document.createElement("li");
+        const name = document.createElement("span");
         const size = document.createElement("span");
-        item.append(file.name);
+        name.className = "image-name";
+        name.textContent = file.name;
+        size.className = "image-size";
         size.textContent = formatSize(file.size);
-        item.append(size);
+        item.append(name, size);
+        if (canRemoveImages) {
+          const remove = document.createElement("button");
+          remove.type = "button";
+          remove.className = "image-remove";
+          remove.textContent = "Remove";
+          remove.setAttribute("aria-label", `Remove ${file.name}`);
+          remove.addEventListener("click", () => removeImage(index));
+          item.append(remove);
+        }
         imageList.append(item);
       });
+    }
+
+    // The number a coordinate field holds, written out plainly: "3.73e1" goes as "37.3".
+    // The server takes plain decimals only.
+    function coordinateValue(input) {
+      if (!Number.isFinite(input.valueAsNumber)) return input.value.trim();
+      return input.valueAsNumber.toFixed(7).replace(/\.?0+$/, "");
     }
 
     otherAmenityToggle.addEventListener("change", () => {
@@ -121,8 +164,8 @@
             email: document.getElementById("email").value.trim(),
             parkName: document.getElementById("park-name").value.trim(),
             address: addressInput.value.trim(),
-            latitude: latitudeInput.value.trim(),
-            longitude: longitudeInput.value.trim(),
+            latitude: coordinateValue(latitudeInput),
+            longitude: coordinateValue(longitudeInput),
             amenities: Array.from(applicationForm.querySelectorAll('input[name="amenities"]:checked'))
               .map((amenity) => amenity.value),
             otherAmenity: otherAmenityToggle.checked ? otherAmenityInput.value.trim() : "",

@@ -14,23 +14,26 @@ var STATIC_ASSETS = {
   "/park-map.css": { filename: "park-map.css", contentType: "text/css; charset=utf-8" },
   "/park-map.js": { filename: "park-map.js", contentType: "text/javascript; charset=utf-8" },
   "/application.css": { filename: "application.css", contentType: "text/css; charset=utf-8" },
-  "/application.js": { filename: "application.js", contentType: "text/javascript; charset=utf-8" }
+  "/application.js": { filename: "application.js", contentType: "text/javascript; charset=utf-8" },
+  "/favicon.svg": { filename: "favicon.svg", contentType: "image/svg+xml" }
 };
 var PAGES = {
   "/": "index.html",
   "/index.html": "index.html",
   "/parks.html": "parks.html",
   "/search.html": "search.html",
-  "/application.html": "application.html"
+  "/application.html": "application.html",
+  "/privacy.html": "privacy.html"
 };
 var PAGE_ALIASES = {
   "/parks": "/parks.html",
   "/search": "/search.html",
   "/application": "/application.html",
-  "/suggest": "/application.html"
+  "/suggest": "/application.html",
+  "/privacy": "/privacy.html"
 };
-var SITEMAP_PAGES = ["/", "/parks.html", "/search.html", "/application.html"];
-var REVIEW_EMAIL = "nathanijunshin@gmail.com";
+var SITEMAP_PAGES = ["/", "/parks.html", "/search.html", "/application.html", "/privacy.html"];
+var EMAIL_PATTERN = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 var MAX_REQUEST_BYTES = 15 * 1024 * 1024;
 var MAX_IMAGE_BYTES = 4 * 1024 * 1024;
 var MAX_IMAGES = 5;
@@ -40,6 +43,12 @@ var SUBMISSION_WINDOW_MS = 15 * 60 * 1000;
 // a much higher ceiling so that nobody can flood the server with garbage.
 var SUBMISSION_LIMIT = 5;
 var REFUSED_LIMIT = 30;
+// Wrong /admin passwords: 10 per visitor per 15 minutes. After that /admin answers 429
+// (with Retry-After) until the window has passed, so a password cannot be guessed at speed.
+var ADMIN_FAILURE_LIMIT = 10;
+var ADMIN_FAILURE_WINDOW_MS = 15 * 60 * 1000;
+// /admin shows this many applications per page, newest first.
+var ADMIN_PAGE_SIZE = 20;
 
 function loadEnvironmentFile(filename) {
   if (!fs.existsSync(filename)) return;
@@ -77,6 +86,9 @@ loadEnvironmentFile(path.join(ROOT, ".env"));
 var config = {
   apiKey: process.env.RESEND_API_KEY,
   from: process.env.RESEND_FROM_EMAIL,
+  // The inbox that receives new suggestions. It is a setting, so no address is written
+  // in the code (the repository is public).
+  reviewEmail: process.env.PARK_REVIEW_EMAIL,
   adminPassword: process.env.PARK_ADMIN_PASSWORD,
   publicUrl: (process.env.PARK_PUBLIC_URL || "").replace(/\/+$/, ""),
   // How many proxies (the host's load balancer, a CDN) sit in front of this server.
@@ -84,18 +96,20 @@ var config = {
   trustProxy: process.env.TRUST_PROXY ? Number(process.env.TRUST_PROXY) : 0
 };
 
-function requireConfiguration() {
+function requireConfiguration(settings) {
+  settings = settings || config;
   var missing = [];
-  if (!config.apiKey) missing.push("RESEND_API_KEY");
-  if (!config.from || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(config.from)) missing.push("RESEND_FROM_EMAIL");
-  if (!config.adminPassword || config.adminPassword.length < 20) missing.push("PARK_ADMIN_PASSWORD (at least 20 characters)");
+  if (!settings.apiKey) missing.push("RESEND_API_KEY");
+  if (!settings.from || !EMAIL_PATTERN.test(settings.from)) missing.push("RESEND_FROM_EMAIL");
+  if (!settings.reviewEmail || !EMAIL_PATTERN.test(settings.reviewEmail)) missing.push("PARK_REVIEW_EMAIL");
+  if (!settings.adminPassword || settings.adminPassword.length < 20) missing.push("PARK_ADMIN_PASSWORD (at least 20 characters)");
   if (missing.length) {
     throw new Error("Configure these environment variables before starting the server: " + missing.join(", "));
   }
-  if (config.publicUrl && !/^https:\/\/[^/]+(?:\/.*)?$/i.test(config.publicUrl)) {
+  if (settings.publicUrl && !/^https:\/\/[^/]+(?:\/.*)?$/i.test(settings.publicUrl)) {
     throw new Error("PARK_PUBLIC_URL must be an HTTPS URL.");
   }
-  if (!Number.isInteger(config.trustProxy) || config.trustProxy < 0 || config.trustProxy > 10) {
+  if (!Number.isInteger(settings.trustProxy) || settings.trustProxy < 0 || settings.trustProxy > 10) {
     throw new Error("TRUST_PROXY must be a whole number: how many proxies sit in front of this server (0 for none).");
   }
 }
@@ -129,6 +143,12 @@ function writeApplications(applications, file) {
 // it, and the record keeps only the name, type and size.
 var PHOTO_TYPES = ["image/jpeg", "image/png", "image/gif", "image/webp"];
 
+// The file a photo is saved as: an ASCII name, whatever the visitor's own file was
+// called. The record keeps the visitor's name for the reviewer to read.
+function asciiFileName(name) {
+  return String(name).replace(/[^A-Za-z0-9._-]/g, "_").slice(0, 100);
+}
+
 function createApplicationStore(file) {
   var photoDirectory = path.join(path.dirname(file), "photos");
 
@@ -151,7 +171,7 @@ function createApplicationStore(file) {
       try {
         record.images = application.images.map(function (image, index) {
           var bytes = Buffer.from(image.data, "base64");
-          var stored = { name: image.name, type: image.type, size: bytes.length, file: index + "-" + image.name };
+          var stored = { name: image.name, type: image.type, size: bytes.length, file: index + "-" + asciiFileName(image.name) };
           fs.mkdirSync(directory, { recursive: true, mode: 0o700 });
           fs.writeFileSync(path.join(directory, stored.file), bytes, { mode: 0o600 });
           return stored;
@@ -209,6 +229,12 @@ function createRateLimiter(limit, windowMs) {
       timestamps.push(now);
       entries.set(key, timestamps);
       return true;
+    },
+    // Whole seconds until the key has room again (0 when it has room now).
+    retryAfter: function (key, now) {
+      var timestamps = recent(entries.get(key) || [], now);
+      if (timestamps.length < limit) return 0;
+      return Math.max(1, Math.ceil((timestamps[timestamps.length - limit] + windowMs - now) / 1000));
     },
     size: function () {
       return entries.size;
@@ -309,6 +335,19 @@ function safeEqual(left, right) {
 }
 
 function isAdmin(request, response, app) {
+  // A visitor who has sent too many wrong passwords is turned away before the password
+  // is even checked, so the right one does not get through during the wait either.
+  var visitor = visitorAddress(request, app);
+  if (app.adminFailures.isFull(visitor, Date.now())) {
+    response.writeHead(429, {
+      "Retry-After": String(app.adminFailures.retryAfter(visitor, Date.now())),
+      "Content-Type": "text/plain; charset=utf-8",
+      "Cache-Control": "no-store"
+    });
+    response.end("Too many wrong passwords. Please try again later.");
+    return false;
+  }
+
   var authorization = request.headers.authorization || "";
   var match = authorization.match(/^Basic\s+(.+)$/i);
   var credentials = "";
@@ -326,6 +365,9 @@ function isAdmin(request, response, app) {
   var validPassword = safeEqual(password, app.adminPassword);
 
   if (validUsername && validPassword) return true;
+  // Only a request that carried credentials counts: the browser's first visit, which
+  // brings up the sign-in prompt, is not a wrong password.
+  if (match) app.adminFailures.take(visitor, Date.now());
   response.writeHead(401, {
     "WWW-Authenticate": 'Basic realm="Park application review", charset="UTF-8"',
     "Content-Type": "text/plain; charset=utf-8",
@@ -376,9 +418,14 @@ function validateImages(images) {
       throw new ValidationError("Each image must be a valid image no larger than 4 MB.");
     }
 
-    var fileName = path.basename(String(image.name || "park-photo"))
-      .replace(/[^A-Za-z0-9._-]/g, "_")
-      .slice(0, 100);
+    // The name the reviewer reads keeps its own letters (Thai, Chinese, accents): only
+    // invisible or direction-changing characters are dropped and the characters that
+    // are not allowed in file names are replaced. The file on disk gets an ASCII name of
+    // its own (asciiFileName), and every page and email escapes this one.
+    var fileName = Array.from(path.posix.basename(String(image.name || "").replace(/\\/g, "/"))
+      .replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2066-\u2069\ufeff]/g, "")
+      .replace(/[/:*?"<>|]/g, "_")
+      .trim()).slice(0, 100).join("");
     if (!fileName || fileName === "." || fileName === "..") fileName = "park-photo." + type.extension;
     validatedImages.push({
       name: fileName,
@@ -390,15 +437,26 @@ function validateImages(images) {
   return validatedImages;
 }
 
+// One line of text: line breaks, tabs and other control characters become a space, so a
+// value can never start a new line in an email header (the subject holds the park name)
+// or in /admin. The form's own fields cannot hold line breaks; a direct API call can.
+function singleLine(value) {
+  return String(value).replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g, " ").trim();
+}
+
+// A coordinate is a plain decimal number such as 37.3382 or -121.8863. Hex (0x25),
+// exponents (3.73e1) and the like are refused: other programs read them differently.
+var COORDINATE_PATTERN = /^-?\d{1,3}(?:\.\d+)?$/;
+
 function validateApplication(input) {
   if (!input || typeof input !== "object") throw new ValidationError("Enter the application details.");
   var email = String(input.email || "").trim();
-  var parkName = String(input.parkName || "").trim();
-  var address = String(input.address || "").trim();
+  var parkName = singleLine(input.parkName || "");
+  var address = singleLine(input.address || "");
   var latitude = input.latitude === undefined || input.latitude === null ? "" : String(input.latitude).trim();
   var longitude = input.longitude === undefined || input.longitude === null ? "" : String(input.longitude).trim();
   var amenities = input.amenities === undefined ? [] : input.amenities;
-  var otherAmenity = String(input.otherAmenity || "").trim();
+  var otherAmenity = singleLine(input.otherAmenity || "");
   var otherAmenitySelected = input.otherAmenitySelected === true;
 
   if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
@@ -412,7 +470,7 @@ function validateApplication(input) {
     })) {
     throw new ValidationError("Select valid park amenities.");
   }
-  amenities = Array.from(new Set(amenities.map(function (amenity) { return amenity.trim(); })));
+  amenities = Array.from(new Set(amenities.map(singleLine)));
   if (otherAmenity.length > 100) throw new ValidationError("Other amenities must be 100 characters or fewer.");
   if (otherAmenitySelected && !otherAmenity) throw new ValidationError("Enter the other park amenity.");
   if (!otherAmenitySelected && otherAmenity) throw new ValidationError("Select Other to enter another park amenity.");
@@ -420,10 +478,10 @@ function validateApplication(input) {
   if ((!address && (!latitude || !longitude)) || (Boolean(latitude) !== Boolean(longitude))) {
     throw new ValidationError("Enter a street address or both latitude and longitude.");
   }
-  if (latitude && (!Number.isFinite(Number(latitude)) || Number(latitude) < -90 || Number(latitude) > 90)) {
+  if (latitude && (!COORDINATE_PATTERN.test(latitude) || Number(latitude) < -90 || Number(latitude) > 90)) {
     throw new ValidationError("Enter a valid latitude between -90 and 90.");
   }
-  if (longitude && (!Number.isFinite(Number(longitude)) || Number(longitude) < -180 || Number(longitude) > 180)) {
+  if (longitude && (!COORDINATE_PATTERN.test(longitude) || Number(longitude) < -180 || Number(longitude) > 180)) {
     throw new ValidationError("Enter a valid longitude between -180 and 180.");
   }
 
@@ -432,8 +490,9 @@ function validateApplication(input) {
     email: email,
     parkName: parkName,
     address: address,
-    latitude: latitude,
-    longitude: longitude,
+    // saved as the plain number ("037.50" becomes "37.5")
+    latitude: latitude ? String(Number(latitude)) : "",
+    longitude: longitude ? String(Number(longitude)) : "",
     amenities: amenities,
     otherAmenity: otherAmenity,
     images: validateImages(input.images || []),
@@ -518,7 +577,7 @@ function createReviewEmail(application, settings) {
   });
   return {
     from: settings.from,
-    to: [REVIEW_EMAIL],
+    to: [settings.reviewEmail],
     reply_to: application.email,
     subject: "Park application: " + application.parkName,
     html: applicationEmailMarkup(application, settings),
@@ -557,8 +616,24 @@ function notifyReviewTeam(application, app, callback) {
   deliverEmail(app, createReviewEmail(application, app), callback);
 }
 
-function renderAdminPage(applications) {
-  var cards = applications.slice().reverse().map(function (application) {
+// The page of /admin that `requested` names (?page=2), kept between 1 and the last page.
+function adminPageNumber(requested, total) {
+  var pageCount = Math.max(1, Math.ceil(total / ADMIN_PAGE_SIZE));
+  var page = Math.floor(Number(requested));
+  return Number.isFinite(page) ? Math.min(Math.max(page, 1), pageCount) : 1;
+}
+
+function adminListUrl(page) {
+  return page > 1 ? "/admin?page=" + page : "/admin";
+}
+
+// /admin, newest first, ADMIN_PAGE_SIZE applications per page.
+function renderAdminPage(applications, requestedPage) {
+  var page = adminPageNumber(requestedPage, applications.length);
+  var pageCount = Math.max(1, Math.ceil(applications.length / ADMIN_PAGE_SIZE));
+  var shown = applications.slice().reverse().slice((page - 1) * ADMIN_PAGE_SIZE, page * ADMIN_PAGE_SIZE);
+  var decisionQuery = page > 1 ? "?page=" + page : "";
+  var cards = shown.map(function (application) {
     var images = application.images.map(function (image, index) {
       var photoUrl = "/admin/applications/" + escapeHtml(application.id) + "/photos/" + index;
       return '<a href="' + photoUrl + '" target="_blank" rel="noopener"><img class="application-image" src="'
@@ -576,7 +651,7 @@ function renderAdminPage(applications) {
       location += "<p><strong>Amenities:</strong> " + amenities.map(escapeHtml).join(", ") + "</p>";
     }
     var decision = application.status === "pending"
-      ? '<form class="decision-actions" method="post" action="/admin/applications/' + escapeHtml(application.id) + '/decision">'
+      ? '<form class="decision-actions" method="post" action="/admin/applications/' + escapeHtml(application.id) + "/decision" + decisionQuery + '">'
         + '<button class="approve-button" name="decision" value="approved" type="submit">Approve</button>'
         + '<button class="decline-button" name="decision" value="rejected" type="submit">Decline</button></form>'
       : '<p class="decision-result">Decision: ' + (application.status === "approved" ? "Approved" : "Declined")
@@ -592,6 +667,14 @@ function renderAdminPage(applications) {
       + escapeHtml(application.createdAt) + "</p>" + notice + (images ? '<div class="images">' + images + "</div>" : "")
       + decision + "</article>";
   }).join("");
+
+  var pager = pageCount > 1
+    ? '<nav class="pager" aria-label="Application pages">'
+      + (page > 1 ? '<a href="' + adminListUrl(page - 1) + '">Newer</a>' : "")
+      + "<span>Page " + page + " of " + pageCount + " · " + applications.length + " applications</span>"
+      + (page < pageCount ? '<a href="' + adminListUrl(page + 1) + '">Older</a>' : "")
+      + "</nav>"
+    : "";
 
   return "<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"UTF-8\">"
     + '<meta name="viewport" content="width=device-width, initial-scale=1"><title>Application review | Bay Area Parks</title>'
@@ -609,9 +692,35 @@ function renderAdminPage(applications) {
     + ".approve-button{background:#315c43}.decline-button{background:#934b38}.decision-result{font-weight:700}"
     + ".notice{padding:10px;border-radius:8px;background:#f8faf5}.notice--error{background:#fff2ed;color:#843d29}"
     + ".empty{padding:30px;border:1px dashed #cbd5c8;border-radius:12px;color:#68776c;text-align:center}"
+    + ".pager{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:18px 0}"
+    + ".pager a{display:inline-flex;align-items:center;min-height:44px;padding:0 14px;border:1px solid #cbd5c8;border-radius:9px;color:#1b4a37;font-weight:700;text-decoration:none}"
+    + ".pager span{color:#4f5e53}"
     + "</style></head><body><header><h1>Park application review</h1></header><main>"
+    + pager
     + (cards || '<p class="empty">There are no applications yet.</p>')
+    + pager
     + "</main></body></html>";
+}
+
+// The decision forms are posted by a browser, so an error comes back as a page with a
+// way back to the list. A request that does not ask for HTML (a script) still gets JSON.
+function sendDecisionError(request, response, statusCode, message, page) {
+  if (!/text\/html/i.test(String(request.headers.accept || ""))) {
+    sendJson(response, statusCode, { error: message });
+    return;
+  }
+  var body = "<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"UTF-8\">"
+    + '<meta name="viewport" content="width=device-width, initial-scale=1"><title>Decision not recorded | Bay Area Parks</title>'
+    + "<style>body{margin:0;background:#f4f6ef;color:#20352b;font:15px/1.5 'Segoe UI',Arial,sans-serif}"
+    + "main{max-width:640px;margin:48px auto;padding:0 20px}h1{font-family:Georgia,'Times New Roman',serif}"
+    + "a{color:#1b4a37;font-weight:700}</style></head><body><main><h1>The decision was not recorded</h1><p>"
+    + escapeHtml(message) + '</p><p><a href="' + adminListUrl(page) + '">Back to the applications</a></p></main></body></html>';
+  response.writeHead(statusCode, {
+    "Content-Type": "text/html; charset=utf-8",
+    "Content-Length": Buffer.byteLength(body),
+    "Cache-Control": "no-store"
+  });
+  response.end(body);
 }
 
 function handleApplicationSubmission(request, response, app) {
@@ -683,22 +792,22 @@ function handleApplicationSubmission(request, response, app) {
   });
 }
 
-function handleDecision(request, response, applicationId, app) {
+function handleDecision(request, response, applicationId, app, page) {
   if (!isAdmin(request, response, app)) return;
 
   if (!isSameOriginPost(request, app)) {
-    sendJson(response, 403, { error: "The review request origin could not be verified." });
+    sendDecisionError(request, response, 403, "The review request origin could not be verified.", page);
     return;
   }
 
   readRequestBody(request, 1024, function (bodyError, body) {
     if (bodyError) {
-      sendJson(response, 413, { error: "The decision request is too large." });
+      sendDecisionError(request, response, 413, "The decision request is too large.", page);
       return;
     }
     var decision = require("querystring").parse(body).decision;
     if (decision !== "approved" && decision !== "rejected") {
-      sendJson(response, 400, { error: "Choose approve or decline." });
+      sendDecisionError(request, response, 400, "Choose approve or decline.", page);
       return;
     }
 
@@ -726,11 +835,11 @@ function handleDecision(request, response, applicationId, app) {
       });
     } catch (error) {
       console.error("Could not save the application decision:", error.message);
-      sendJson(response, 500, { error: "The application could not be saved. Please try again later." });
+      sendDecisionError(request, response, 500, "The application could not be saved. Please try again later.", page);
       return;
     }
     if (refusal) {
-      sendJson(response, refusal.status, { error: refusal.error });
+      sendDecisionError(request, response, refusal.status, refusal.error, page);
       return;
     }
 
@@ -747,7 +856,7 @@ function handleDecision(request, response, applicationId, app) {
       html: "<p>" + escapeHtml(decisionText) + "</p><p>Thank you for helping people find places to enjoy the outdoors.</p>"
     }, function (emailError) {
       if (!emailError) {
-        response.writeHead(303, { Location: "/admin", "Cache-Control": "no-store" });
+        response.writeHead(303, { Location: adminListUrl(page), "Cache-Control": "no-store" });
         response.end();
         return;
       }
@@ -765,7 +874,7 @@ function handleDecision(request, response, applicationId, app) {
       } catch (error) {
         console.error("Could not reopen application " + applicationId + " after a failed decision email:", error.message);
       }
-      sendJson(response, 502, { error: "The decision email could not be sent. No decision was recorded; please try again." });
+      sendDecisionError(request, response, 502, "The decision email could not be sent. No decision was recorded; please try again.", page);
     });
   });
 }
@@ -931,6 +1040,7 @@ function createServer(options) {
   app.sendEmail = options.sendEmail || sendResendEmail;
   app.acceptedLimiter = createRateLimiter(SUBMISSION_LIMIT, SUBMISSION_WINDOW_MS);
   app.refusedLimiter = createRateLimiter(REFUSED_LIMIT, SUBMISSION_WINDOW_MS);
+  app.adminFailures = createRateLimiter(ADMIN_FAILURE_LIMIT, ADMIN_FAILURE_WINDOW_MS);
   app.publicOrigin = originOf(app.publicUrl);
 
   return http.createServer(function (request, response) {
@@ -968,7 +1078,7 @@ function createServer(options) {
           // post made by another site. "same-origin" still sends nothing elsewhere.
           "Referrer-Policy": "same-origin"
         });
-        response.end(renderAdminPage(applications));
+        response.end(renderAdminPage(applications, requestUrl.searchParams.get("page")));
       } catch (error) {
         console.error("Could not load park applications:", error.message);
         response.writeHead(500, { "Content-Type": "text/plain; charset=utf-8" });
@@ -1008,7 +1118,16 @@ function createServer(options) {
         sendJson(response, 415, { error: "The decision request format is invalid." });
         return;
       }
-      handleDecision(request, response, decisionMatch[1], app);
+      handleDecision(request, response, decisionMatch[1], app,
+        adminPageNumber(requestUrl.searchParams.get("page"), Infinity));
+      return;
+    }
+
+    // Whether this copy of the site can take suggestions. A static host (the live site)
+    // serves the repo's site-status.js, which says "closed": nothing there answers the
+    // form. This server answers the same address, so here the form is "open".
+    if (method === "GET" && pathname === "/site-status.js") {
+      sendText(response, "text/javascript; charset=utf-8", 'document.documentElement.dataset.applications = "open";\n');
       return;
     }
 
@@ -1079,6 +1198,7 @@ module.exports = {
   createRateLimiter: createRateLimiter,
   createReviewEmail: createReviewEmail,
   renderAdminPage: renderAdminPage,
+  requireConfiguration: requireConfiguration,
   validateApplication: validateApplication,
   validateImages: validateImages
 };

@@ -2,9 +2,11 @@
 
 ## Park application email workflow
 
-The application form lets applicants select park amenities and enter an additional amenity if needed. The form and private review page are served by the built-in Node.js server. Applications are saved in `data/applications.json` (their photos in `data/photos/`), sent to `nathanijunshin@gmail.com` through Resend, and can be approved or declined at `/admin`. The applicant receives an email after the decision is sent successfully.
+The application form lets applicants select park amenities and enter an additional amenity if needed. The form and private review page are served by the built-in Node.js server. Applications are saved in `data/applications.json` (their photos in `data/photos/`), emailed through Resend to the review inbox set in `PARK_REVIEW_EMAIL`, and can be approved or declined at `/admin`. The applicant receives an email after the decision is sent successfully.
 
 The page structure is in `index.html`, `parks.html`, `search.html`, and `application.html`. The park map, directory, and search use `park-map.css` / `park-map.js`; the application form uses `application.css` / `application.js`.
+
+The live site is a static copy of these files on Vercel, which cannot run `server.js`. There the Suggest a Park link is hidden and the form page shows a "coming soon" note: the static `site-status.js` says `closed`, and `server.js` answers the same address with `open`, so the form works wherever the server runs. `vercel.json` gives the static copy the security headers the server sends, and `robots.txt` and `sitemap.xml` are static copies for it that name the live address. `privacy.html` says what the site and the form collect; update it when the hosting or the form changes.
 
 ## Map tiles
 
@@ -26,6 +28,7 @@ Use Node.js 18 or newer.
    ```dotenv
    RESEND_API_KEY=your_resend_api_key
    RESEND_FROM_EMAIL=parks@example.com
+   PARK_REVIEW_EMAIL=review-inbox@example.com
    PARK_ADMIN_PASSWORD=your_unique_password_at_least_20_characters
    PARK_PUBLIC_URL=
    TRUST_PROXY=0
@@ -34,6 +37,10 @@ Use Node.js 18 or newer.
    `PARK_PUBLIC_URL` is optional locally. Set it to the site's public HTTPS URL in production so review emails link to the admin page. Existing PowerShell environment variables take precedence over values in `.env`.
 
    `TRUST_PROXY` is the number of proxies (the host's load balancer, a CDN) in front of the server. Leave it at 0 when visitors reach the server directly. Behind a host that puts its own proxy in front, set `TRUST_PROXY=1`: the limit of 5 applications per 15 minutes then counts each visitor separately, instead of counting the host's proxy as one visitor for everybody. The visitor's address is the one the nearest proxy added to `X-Forwarded-For`; entries before it are written by the visitor and are never used.
+
+   `PARK_REVIEW_EMAIL` is the inbox that receives new suggestions. It is required: the server does not start without it.
+
+   `HOST` and `PORT` (optional) say where the server listens. The defaults, `127.0.0.1` and `8080`, keep it on this computer. On a host that puts its own proxy in front of the server, set `HOST=0.0.0.0`, and `PORT` if the host does not set it.
 3. Start the server:
 
    ```powershell
@@ -43,7 +50,9 @@ Use Node.js 18 or newer.
 4. Open `http://127.0.0.1:8080` to use the park map and application form.
 5. Open `http://127.0.0.1:8080/admin`. Sign in with username `admin` and the configured `PARK_ADMIN_PASSWORD`.
 
-No email or admin password is stored in the public HTML. The server refuses to start if its required email or admin settings are missing.
+No email address or admin password is stored in the code or the public HTML. The server refuses to start if its required email or admin settings are missing.
+
+`/admin` lists 20 applications per page, newest first. After 10 wrong passwords from one visitor within 15 minutes it answers "429 Too Many Requests" to that visitor until the 15 minutes are over.
 
 Run the checks with `node --test`. It runs `server.test.js` and everything in `tests\`; none of them sends email or touches `data\`.
 

@@ -97,7 +97,8 @@ function createHarness(options) {
       adminPassword: adminPassword,
       publicUrl: "",
       trustProxy: 0,
-      from: "parks@example.test"
+      from: "parks@example.test",
+      reviewEmail: "review@example.test"
     }, options.config)
   });
 

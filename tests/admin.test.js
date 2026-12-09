@@ -271,7 +271,8 @@ test("NATH-021: photos are saved as files; applications.json keeps only their na
   var record = h.records()[0];
   assert.equal(record.images.length, 1);
   assert.deepEqual(Object.keys(record.images[0]).sort(), ["file", "name", "size", "type"]);
-  assert.equal(record.images[0].name, "My_Park__1_.jpg");
+  assert.equal(record.images[0].name, "My Park (1).jpg");
+  assert.equal(record.images[0].file, "0-My_Park__1_.jpg");
   assert.equal(record.images[0].size, bytes.length);
   var onDisk = fs.readFileSync(path.join(h.directory, "photos", record.id, record.images[0].file));
   assert.deepEqual(onDisk, bytes);
@@ -279,7 +280,7 @@ test("NATH-021: photos are saved as files; applications.json keeps only their na
 
   // the review email still carries the photo
   var attachment = h.mail.calls[0].message.attachments[0];
-  assert.equal(attachment.filename, "My_Park__1_.jpg");
+  assert.equal(attachment.filename, "My Park (1).jpg");
   assert.equal(attachment.content, bytes.toString("base64"));
 });
 

@@ -130,8 +130,9 @@ test("NATH-019: focus rings are solid and 2px, on every control that can take fo
   [["park-map.css", MAP_CSS], ["application.css", APP_CSS]].forEach(function (entry) {
     assert.doesNotMatch(entry[1], /outline:\s*3px solid rgba\(26, 98, 72, 0\.14\)/, entry[0] + " still has the 14% ring");
     assert.match(entry[1], /:focus-visible[^{]*\{[^}]*outline:\s*2px solid var\(--color-primary\)/, entry[0]);
-    assert.match(entry[1], /\.upload-box:focus-within\s*\{[^}]*outline:\s*2px solid/, entry[0]);
   });
+  // the upload box is on the form page only, which loads application.css
+  assert.match(APP_CSS, /\.upload-box:focus-within\s*\{[^}]*outline:\s*2px solid/);
   assert.match(MAP_CSS, /\.search-wrap:focus-within\s*\{[^}]*outline:\s*2px solid/);
   assert.match(MAP_CSS, /\.search-wrap input:focus-visible\s*\{\s*outline:\s*0;/, "no second ring inside the search box");
   assert.match(MAP_CSS, /\.park-card:focus-visible\s*\{[^}]*outline:\s*2px solid var\(--color-primary\)/);
@@ -230,7 +231,8 @@ test("NATH-005 and NATH-038: the search page starts without a made-up count and 
   assert.doesNotMatch(html, /63 matching parks/);
   assert.match(html, /<strong id="park-count"><\/strong>/);
   var boxes = html.match(/<label><input type="checkbox"[^>]*> [^<]+<\/label>/g).filter(function (box) { return box.includes("data-match="); });
-  assert.equal(boxes.length, 9);
+  // Restrooms, Oakland and Berkeley matched no park and were taken out (9 Dec 2026)
+  assert.equal(boxes.length, 8);
 });
 
 test("NATH-043: the marker cluster files carry integrity hashes", function () {
@@ -274,7 +276,7 @@ test("NATH-017: nothing is recommended or measured from a made-up position", fun
 test("NATH-042: the map starts on the parks, not on a view that is thrown away", function () {
   var script = read("park-map.js");
   assert.doesNotMatch(script, /setView\(\[37\.72, -122\.23\], 9\)/);
-  assert.match(script, /parkMap = L\.map\("park-map", \{ maxZoom: 19 \}\);\s*if \(parkCards\.length\) \{\s*parkMap\.fitBounds/);
+  assert.match(script, /parkMap = L\.map\("park-map", \{ maxZoom: 19, minZoom: 8, [^}]*\}\);\s*if \(parkCards\.length\) \{\s*parkMap\.fitBounds/);
 });
 
 test("NATH-018: chips inside the cards are not extra tab stops", function () {

@@ -13,6 +13,7 @@
   --shadow-card: 0 2px 8px rgba(20, 55, 35, 0.06);
   --shadow-floating: 0 8px 24px rgba(17, 42, 31, 0.12);
   --header-height: 64px;
+  --footer-height: 48px;
   --sidebar-width: 400px;
   --radius-lg: 18px;
   --radius-md: 12px;
@@ -41,6 +42,26 @@ a:focus-visible, button:focus-visible, select:focus-visible, [tabindex]:focus-vi
   outline-offset: 2px;
 }
 .site-header a:focus-visible { outline-color: #f4fbf0; }
+
+/* Suggest a Park needs the site's server (server.js). site-status.js says whether this
+   copy has one: a static host such as the live site serves "closed", server.js "open". */
+html:not([data-applications="open"]) .needs-applications { display: none; }
+html[data-applications="open"] .applications-closed { display: none; }
+
+/* Out of sight until a keyboard user tabs to it. */
+.skip-link {
+  position: absolute;
+  left: 12px;
+  top: 12px;
+  z-index: 2000;
+  padding: 10px 14px;
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
+  color: var(--color-primary);
+  font-weight: 700;
+  transform: translateY(-200%);
+}
+.skip-link:focus { transform: none; }
 
 .site-header {
   height: var(--header-height);
@@ -76,6 +97,11 @@ a:focus-visible, button:focus-visible, select:focus-visible, [tabindex]:focus-vi
   font-size: 1.1rem;
   line-height: 1;
 }
+.brand-mark svg {
+  display: block;
+  width: 18px;
+  height: 18px;
+}
 .main-nav {
   display: flex;
   align-items: center;
@@ -109,7 +135,8 @@ a:focus-visible, button:focus-visible, select:focus-visible, [tabindex]:focus-vi
 .map-shell {
   display: grid;
   grid-template-columns: var(--sidebar-width) 10px minmax(0, 1fr);
-  height: calc(100vh - var(--header-height));
+  /* the header and the footer stay on the first screen with the map */
+  height: calc(100vh - var(--header-height) - var(--footer-height));
   background: #eef3ea;
 }
 .sidebar {
@@ -235,6 +262,38 @@ body.is-sidebar-resizing {
   font-size: 0.8rem;
   font-weight: 600;
 }
+/* The amenity chips wait in a panel the visitor opens, so the park cards start on the
+   first screen. */
+.amenity-filter {
+  margin-top: 12px;
+  border-radius: var(--radius-md);
+  background: var(--color-sage);
+}
+.amenity-filter summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 44px;
+  padding: 0 12px;
+  color: var(--color-primary);
+  font-size: 0.9rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+.amenity-filter summary:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+.amenity-filter-count {
+  color: var(--color-text-muted);
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+.amenity-filter .search-tags {
+  margin-top: 0;
+  padding: 4px 12px 12px;
+}
 .search-tags {
   display: flex;
   flex-wrap: wrap;
@@ -314,6 +373,11 @@ body.is-sidebar-resizing {
   background: #dfeee0;
   color: var(--color-primary);
   font-size: 1.05rem;
+}
+.park-icon svg {
+  display: block;
+  width: 18px;
+  height: 18px;
 }
 .area-tag {
   display: inline-flex;
@@ -628,7 +692,7 @@ body.is-sidebar-resizing {
   margin-top: 26px;
   padding: 30px 18px 24px;
   border-radius: var(--radius-lg);
-  background: linear-gradient(180deg, #eef2e7 0%, #edf5ec 100%);
+  background: #eef2e7;
   border: 1px solid var(--color-border);
 }
 .scenic-banner .hero-copy {
@@ -693,6 +757,7 @@ body.is-sidebar-resizing {
 }
 .search-button {
   min-width: 116px;
+  min-height: 44px;
   border: 0;
   border-radius: 12px;
   background: var(--color-primary);
@@ -783,6 +848,7 @@ body.is-sidebar-resizing {
   text-align: right;
 }
 .map-preview {
+  position: relative;
   padding: 0;
   overflow: hidden;
 }
@@ -790,56 +856,9 @@ body.is-sidebar-resizing {
   height: 100%;
   min-height: 300px;
 }
-.filter-results.hidden { display:none; }
 
-.application-shell {
-  max-width: 980px;
-  margin: 0 auto;
-  padding: 28px 18px 60px;
-}
-.application-card {
-  position: relative;
-  background: rgba(255,255,255,0.82);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-lg);
-  box-shadow: var(--shadow-card);
-  padding: 26px 30px 22px;
-}
-.card-intro {
-  display: flex;
-  align-items: center;
-  gap: 16px;
-  margin-bottom: 20px;
-}
-.icon-wrap {
-  display: inline-grid;
-  place-items: center;
-  width: 58px;
-  height: 58px;
-  border-radius: 18px;
-  background: rgba(36, 118, 83, 0.12);
-  font-size: 2rem;
-}
-.card-intro h1 {
-  margin: 0;
-  font-size: clamp(2.2rem, 3vw, 3.3rem);
-  letter-spacing: -0.05em;
-  line-height: 1.05;
-}
-.card-intro p {
-  margin: 6px 0 0;
-  color: var(--color-text-muted);
-}
-.field-grid {
-  display: grid;
-  gap: 18px;
-}
-.field-grid--two {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-}
-.field {
-  margin-bottom: 14px;
-}
+/* The Suggest a Park form has its own style sheet (application.css). These page-wide
+   rules stay here: the map pages' search boxes, selects and checkboxes use them. */
 label,
 .field-label,
 legend {
@@ -862,89 +881,61 @@ input:focus-visible, select:focus-visible {
   outline: 2px solid var(--color-primary);
   outline-offset: 2px;
 }
-.help-text {
-  margin: 6px 0 0;
-  color: var(--color-text-muted);
-  font-size: 0.8rem;
-}
-.amenities-field {
-  border: 0;
-  margin: 20px 0 10px;
-  padding: 0;
-}
-.amenities-options {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 10px 14px;
-  margin-top: 10px;
-}
-.amenity-option {
-  display: flex;
-  align-items: center;
-  gap: 8px;
+
+.noscript-note {
+  margin: 12px 0;
+  padding: 12px 14px;
+  border-radius: var(--radius-md);
+  background: var(--color-sage);
   color: var(--color-text);
-  font-size: 0.88rem;
-  font-weight: 500;
 }
-.amenity-option input {
-  accent-color: var(--color-primary);
+
+/* Privacy page */
+.prose {
+  max-width: 72ch;
+  margin: 28px 0 0;
+  color: var(--color-text);
 }
-.upload-box {
-  position: relative;
+.prose h2 {
+  margin: 28px 0 8px;
+  font-size: 1.2rem;
+}
+.prose h2:first-child { margin-top: 0; }
+.prose p,
+.prose ul { margin: 0 0 12px; }
+.prose ul { padding-left: 1.2em; }
+.prose li { margin-bottom: 6px; }
+.privacy-note {
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--color-sage);
+}
+.privacy-updated {
+  margin-top: 28px;
+  color: var(--color-text-muted);
+  font-size: 0.875rem;
+}
+
+.site-footer {
   display: flex;
-  flex-direction: column;
   align-items: center;
   justify-content: center;
-  min-height: 120px;
-  border: 2px dashed var(--color-border);
-  border-radius: 14px;
-  background: rgba(241,247,240,0.7);
-  text-align: center;
-  padding: 12px;
+  min-height: var(--footer-height);
+  padding: 0 24px;
+  background: var(--color-sage);
+  font-size: 0.875rem;
 }
-.upload-box:focus-within {
-  outline: 2px solid var(--color-primary);
-  outline-offset: 2px;
+.site-footer a,
+.prose a {
+  color: var(--color-primary);
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
-.upload-box input {
-  position: absolute;
-  inset: 0;
-  opacity: 0;
-  cursor: pointer;
-}
-.upload-hint {
-  color: var(--color-text-muted);
-  font-size: 0.9rem;
-}
-.submit-button {
-  width: 100%;
-  min-height: 52px;
-  border: 0;
-  border-radius: 12px;
-  background: var(--color-primary);
-  color: white;
-  font-size: 1.05rem;
-  font-weight: 700;
-  margin-top: 18px;
-}
-.form-note {
-  margin: 16px 0 0;
-  color: var(--color-text-muted);
-  text-align: center;
-  font-size: 0.8rem;
-}
-.form-message {
-  margin: 16px 0 0;
-  border-radius: 10px;
-  padding: 10px 12px;
-  background: #edf7ed;
-  color: #214d3b;
-  border: 1px solid #c5dfca;
-}
-.form-message--error {
-  background: #fff2ef;
-  border-color: #edc5b5;
-  color: #7a3a2e;
+.site-footer a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
 }
 
 .sr-only {
@@ -980,7 +971,6 @@ input:focus-visible, select:focus-visible {
   }
   .all-parks-grid { grid-template-columns: repeat(2, minmax(0,1fr)); }
   .search-layout { grid-template-columns: 1fr; }
-  .amenities-options { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 720px) {
   .topbar { padding: 0 16px; }
@@ -989,13 +979,10 @@ input:focus-visible, select:focus-visible {
   .brand { font-size: 0.8rem; }
   .all-parks-toolbar,
   .search-bar-row,
-  .field-grid--two,
   .filter-row { flex-direction: column; align-items: stretch; }
   .all-parks-grid { grid-template-columns: 1fr; }
   .scenic-banner { flex-direction: column; align-items: stretch; }
   .hero-art { width: 100%; }
-  .application-card { padding: 20px 18px 18px; }
-  .amenities-options { grid-template-columns: 1fr; }
 }
 
 /* Phones: the brand on one row, the four links on the next, none of them wrapping. */

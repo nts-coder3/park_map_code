@@ -20,8 +20,7 @@ h1, h2, h3 { text-wrap: balance; }
 p, li { text-wrap-style: pretty; }
 body {
   margin: 0;
-  background:
-    linear-gradient(180deg, #f4f5ee 0%, #f8f8f4 100%);
+  background: var(--color-background);
   color: var(--color-text);
   font-family: "Segoe UI", Arial, sans-serif;
   line-height: 1.5;
@@ -35,6 +34,26 @@ a:focus-visible, button:focus-visible, select:focus-visible, [tabindex]:focus-vi
   outline-offset: 2px;
 }
 .site-header a:focus-visible { outline-color: #f4fbf0; }
+
+/* The form needs the site's server (server.js). site-status.js says whether this copy
+   has one: a static host such as the live site serves "closed", server.js "open". */
+html:not([data-applications="open"]) .needs-applications { display: none; }
+html[data-applications="open"] .applications-closed { display: none; }
+
+/* Out of sight until a keyboard user tabs to it. */
+.skip-link {
+  position: absolute;
+  left: 12px;
+  top: 12px;
+  z-index: 2000;
+  padding: 10px 14px;
+  border-radius: 8px;
+  background: var(--color-surface);
+  color: var(--color-primary);
+  font-weight: 700;
+  transform: translateY(-200%);
+}
+.skip-link:focus { transform: none; }
 
 .site-header {
   height: 64px;
@@ -68,6 +87,11 @@ a:focus-visible, button:focus-visible, select:focus-visible, [tabindex]:focus-vi
   background: rgba(255,255,255,0.12);
   font-size: 1.1rem;
   line-height: 1;
+}
+.brand-mark svg {
+  display: block;
+  width: 18px;
+  height: 18px;
 }
 .main-nav {
   display: flex;
@@ -112,16 +136,6 @@ a:focus-visible, button:focus-visible, select:focus-visible, [tabindex]:focus-vi
   box-shadow: var(--shadow-card);
   padding: 22px 24px 22px;
 }
-.application-card::before {
-  content: "";
-  position: absolute;
-  left: 30px;
-  bottom: 16px;
-  width: 220px;
-  height: 118px;
-  background: radial-gradient(circle at 50% 30%, rgba(120,175,118,0.15), transparent 58%);
-  pointer-events: none;
-}
 .card-intro {
   display: flex;
   align-items: center;
@@ -135,8 +149,34 @@ a:focus-visible, button:focus-visible, select:focus-visible, [tabindex]:focus-vi
   height: 58px;
   border-radius: 18px;
   background: rgba(36, 118, 83, 0.12);
+  color: var(--color-primary);
   font-size: 1.9rem;
   flex-shrink: 0;
+}
+.icon-wrap svg {
+  display: block;
+  width: 30px;
+  height: 30px;
+}
+
+/* Shown instead of the form where it cannot be sent (see site-status.js). */
+.coming-soon {
+  padding: 18px 20px;
+  border-radius: var(--radius-md);
+  background: var(--color-sage);
+}
+.coming-soon h2 {
+  margin: 0 0 6px;
+  font-size: 1.15rem;
+}
+.coming-soon p { margin: 0 0 8px; }
+.coming-soon p:last-child { margin-bottom: 0; }
+.coming-soon a,
+.form-note a {
+  color: var(--color-primary);
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 .card-intro h1 {
   margin: 0;
@@ -196,6 +236,13 @@ input:focus-visible, select:focus-visible {
   padding: 0;
   margin: 20px 0 12px;
 }
+.location-field {
+  min-width: 0;
+  border: 0;
+  padding: 0;
+  margin: 6px 0 0;
+}
+.location-field .help-text { margin: -6px 0 14px; }
 .amenities-options {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -253,12 +300,24 @@ input:focus-visible, select:focus-visible {
 }
 .image-list li {
   display: flex;
+  align-items: center;
   justify-content: space-between;
   gap: 12px;
   padding: 4px 0;
   overflow-wrap: anywhere;
 }
-.image-list span { color: var(--color-text-muted); white-space: nowrap; }
+.image-list .image-name { flex: 1; }
+.image-list .image-size { color: var(--color-text-muted); white-space: nowrap; }
+.image-remove {
+  min-height: 44px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 10px;
+  background: var(--color-sage);
+  color: var(--color-primary);
+  font-weight: 700;
+}
+.image-remove:hover { background: #dfead7; }
 .submit-button {
   width: 100%;
   min-height: 52px;
@@ -292,6 +351,25 @@ input:focus-visible, select:focus-visible {
   background: #fff2ef;
   border-color: #edc5b5;
   color: #7a3a2e;
+}
+
+.site-footer {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 48px;
+  padding: 0 24px;
+  background: var(--color-sage);
+  font-size: 0.875rem;
+}
+.site-footer a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  color: var(--color-primary);
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 
 @media (max-width: 720px) {
