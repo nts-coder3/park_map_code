@@ -248,7 +248,9 @@ test("26 Nov REVIEW_EMAIL: the server will not start without a review inbox, and
     apiKey: "re_test",
     from: "parks@example.com",
     reviewEmail: "review@example.com",
-    adminPassword: "a-long-test-password-of-30-chars",
+    supabaseUrl: "https://project.supabase.example",
+    supabasePublishableKey: "sb_publishable_test",
+    supabaseSecretKey: "sb_secret_test",
     publicUrl: "",
     trustProxy: 0
   };
@@ -261,23 +263,18 @@ test("26 Nov REVIEW_EMAIL: the server will not start without a review inbox, and
 
 // ---------------------------------------------------------------- /admin lockout (26 Nov)
 
-test("26 Nov /admin lockout: 10 wrong passwords, then 429 with Retry-After for that visitor only", async function (t) {
+test("26 Nov /admin lockout (now Supabase sign-in): 5 tries, then 429 for that visitor only", async function (t) {
   var h = await harness(t, { config: { trustProxy: 1 } });
-  function as(visitor, authorization) {
-    return h.request("GET", "/admin", { headers: { "X-Forwarded-For": visitor, Authorization: authorization } });
+  function as(visitor, password) {
+    return h.login(h.adminEmail, password, { "X-Forwarded-For": visitor });
   }
-  var wrong = "Basic " + Buffer.from("admin:wrong-password").toString("base64");
-  for (var i = 0; i < 10; i += 1) {
-    assert.equal((await as("203.0.113.7", wrong)).status, 401, "wrong password " + (i + 1));
+  for (var i = 0; i < 5; i += 1) {
+    assert.equal((await as("203.0.113.7", "wrong-password")).status, 401, "wrong password " + (i + 1));
   }
-  var locked = await as("203.0.113.7", wrong);
-  assert.equal(locked.status, 429);
-  var wait = Number(locked.headers["retry-after"]);
-  assert.ok(wait > 0 && wait <= 15 * 60, "Retry-After " + locked.headers["retry-after"]);
-  // the right password waits too, or the lock would not slow down guessing
-  assert.equal((await as("203.0.113.7", h.basicAuth())).status, 429);
-  // another visitor is not locked out
-  assert.equal((await as("198.51.100.2", h.basicAuth())).status, 200);
+  // the right password waits too, or the limit would not slow down guessing
+  assert.equal((await as("203.0.113.7", h.adminPassword)).status, 429);
+  // another visitor (the proxy-aware address) is not locked out
+  assert.equal((await as("198.51.100.2", h.adminPassword)).status, 303);
 });
 
 test("26 Nov /admin lockout: the sign-in prompt itself (no password sent) is not counted", async function (t) {
@@ -313,9 +310,7 @@ test("NATH-021: /admin shows 20 applications a page, newest first, with links be
   var second = await h.adminGet("/admin?page=2");
   var action = /action="(\/admin\/applications\/[a-f0-9]{32}\/decision\?page=2)"/.exec(second.body);
   assert.ok(action, "page 2 forms post with their page");
-  var decided = await h.request("POST", action[1], { headers: {
-    Authorization: h.basicAuth(), "Content-Type": "application/x-www-form-urlencoded", Origin: h.origin
-  }, body: "decision=approved" });
+  var decided = await h.decide(null, "approved", {}, action[1]);
   assert.equal(decided.status, 303);
   assert.equal(decided.headers.location, "/admin?page=2");
 });

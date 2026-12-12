@@ -36,7 +36,7 @@ test("NATH-039: HEAD answers like GET, without a body", async function (t) {
     assert.equal(head.headers["content-type"], get.headers["content-type"], pathname);
     assert.equal(head.headers["content-length"], String(get.raw.length), pathname);
   }
-  var admin = await h.request("HEAD", "/admin", { headers: { Authorization: h.basicAuth() } });
+  var admin = await h.adminGet("/admin", {}, "HEAD");
   assert.equal(admin.status, 200);
   assert.equal(admin.body, "");
   var locked = await h.request("HEAD", "/admin");

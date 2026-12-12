@@ -95,7 +95,7 @@ test("NATH-001: a configured PARK_PUBLIC_URL is the site's own origin", async fu
 test("NATH-001: sign-in is still required before the origin is even looked at", async function (t) {
   var h = await harness(t);
   var id = h.seedApplication();
-  var response = await h.decide(id, "approved", { Authorization: "Basic " + Buffer.from("admin:wrong").toString("base64") });
+  var response = await h.decide(id, "approved", { Cookie: "park_admin_session=" + "0".repeat(64) });
   assert.equal(response.status, 401);
   assert.equal(h.records()[0].status, "pending");
 });

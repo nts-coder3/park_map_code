@@ -2,7 +2,6 @@
 
 var crypto = require("crypto");
 var https = require("https");
-var url = require("url");
 
 var SESSION_COOKIE = "park_admin_session";
 var LOGIN_CSRF_COOKIE = "park_login_csrf";
@@ -72,7 +71,7 @@ function createAdminAuth(config, requestOverride, addressOf) {
       return;
     }
 
-    var parsed = url.parse(config.supabaseUrl.replace(/\/+$/, "") + endpoint);
+    var parsed = new URL(config.supabaseUrl.replace(/\/+$/, "") + endpoint);
     // The publishable and secret keys (sb_publishable_..., sb_secret_...) are not JWTs:
     // they go only in the apikey header. Authorization: Bearer carries nothing but a
     // signed-in user's access token.
@@ -97,7 +96,7 @@ function createAdminAuth(config, requestOverride, addressOf) {
     var request = https.request({
       hostname: parsed.hostname,
       port: parsed.port || 443,
-      path: parsed.path,
+      path: parsed.pathname + parsed.search,
       method: options.method || "GET",
       headers: headers
     }, function (response) {
@@ -402,7 +401,12 @@ module.exports = {
     if (origin === "null") return request.headers["sec-fetch-site"] === "same-origin";
     if (!origin || !request.headers.host) return false;
     if (publicOrigin && origin.toLowerCase() === publicOrigin) return true;
-    var parsed = url.parse(origin);
+    var parsed;
+    try {
+      parsed = new URL(origin);
+    } catch (error) {
+      return false;
+    }
     if (!parsed.hostname || !parsed.host || parsed.host.toLowerCase() !== request.headers.host.toLowerCase()) {
       return false;
     }

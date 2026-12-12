@@ -6,7 +6,6 @@ var http = require("http");
 var https = require("https");
 var path = require("path");
 var zlib = require("zlib");
-var url = require("url");
 var querystring = require("querystring");
 var authModule = require("./admin-auth");
 
@@ -104,11 +103,16 @@ var config = {
 function requireConfiguration(settings) {
   settings = settings || config;
   var missing = [];
-  var supabaseUrl = url.parse(settings.supabaseUrl || "");
+  var supabaseUrl;
+  try {
+    supabaseUrl = new URL(settings.supabaseUrl || "");
+  } catch (error) {
+    supabaseUrl = {};
+  }
   if (!settings.apiKey) missing.push("RESEND_API_KEY");
   if (!settings.from || !EMAIL_PATTERN.test(settings.from)) missing.push("RESEND_FROM_EMAIL");
   if (!settings.reviewEmail || !EMAIL_PATTERN.test(settings.reviewEmail)) missing.push("PARK_REVIEW_EMAIL");
-  if (supabaseUrl.protocol !== "https:" || !supabaseUrl.hostname || supabaseUrl.auth
+  if (supabaseUrl.protocol !== "https:" || !supabaseUrl.hostname || supabaseUrl.username || supabaseUrl.password
     || supabaseUrl.search || supabaseUrl.hash || (supabaseUrl.pathname && supabaseUrl.pathname !== "/")) {
     missing.push("SUPABASE_URL (HTTPS project URL)");
   }
