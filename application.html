@@ -4,16 +4,28 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="theme-color" content="#f4f6ef">
+  <meta name="description" content="Know a park that’s not on our map? Submit it for review and help us build a more complete Bay Area parks directory.">
   <title>Suggest a Park | Bay Area Parks</title>
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="canonical" href="https://bayareaparks.vercel.app/application.html">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Bay Area Parks">
+  <meta property="og:title" content="Suggest a Park | Bay Area Parks">
+  <meta property="og:description" content="Know a park that’s not on our map? Submit it for review and help us build a more complete Bay Area parks directory.">
+  <meta property="og:url" content="https://bayareaparks.vercel.app/application.html">
+  <meta name="twitter:card" content="summary">
   <link rel="stylesheet" href="application.css">
+  <!-- before the page is drawn: on a host without the form's server the form never shows -->
+  <script src="site-status.js"></script>
 </head>
 <body>
+  <a class="skip-link" href="#main">Skip to main content</a>
   <header class="site-header">
     <div class="topbar">
-      <div class="brand" aria-label="Bay Area Parks home">
-        <span class="brand-mark" aria-hidden="true">🌳</span>
+      <a class="brand" href="index.html" aria-label="Bay Area Parks home">
+        <span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><path d="M12 2.5 7 9h2l-4 5h5v6h4v-6h5l-4-5h2L12 2.5Z" fill="currentColor"/></svg></span>
         <span>Bay Area Parks</span>
-      </div>
+      </a>
       <nav class="main-nav" aria-label="Main navigation">
         <a class="nav-link" href="index.html#explore">Explore</a>
         <a class="nav-link" href="index.html#parks">All Parks</a>
@@ -23,17 +35,23 @@
     </div>
   </header>
 
-  <main class="application-shell">
+  <main class="application-shell" id="main">
     <section class="application-card" aria-labelledby="application-heading">
       <div class="card-intro">
-        <div class="icon-wrap" aria-hidden="true">🌳</div>
+        <div class="icon-wrap" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><path d="M12 2.5 7 9h2l-4 5h5v6h4v-6h5l-4-5h2L12 2.5Z" fill="currentColor"/></svg></div>
         <div>
           <h1 id="application-heading">Suggest a park</h1>
           <p>Know a park that’s not on our map? Submit it for review and help us build a more complete Bay Area parks directory.</p>
         </div>
       </div>
 
-      <form id="application-form">
+      <div class="coming-soon applications-closed">
+        <h2>Suggestions are coming soon</h2>
+        <p>The form isn’t connected yet, so it’s switched off for now. Please check back later.</p>
+        <p><a href="index.html">Explore the map</a></p>
+      </div>
+
+      <form id="application-form" class="needs-applications">
         <div class="field-grid field-grid--two">
           <div class="field">
             <label for="email">Your email address <span class="required">*</span></label>
@@ -42,26 +60,29 @@
 
           <div class="field">
             <label for="park-name">Park name <span class="required">*</span></label>
-            <input id="park-name" name="parkName" type="text" required>
+            <input id="park-name" name="parkName" type="text" maxlength="120" required>
           </div>
         </div>
 
-        <div class="field">
-          <label for="address">Street address</label>
-          <input id="address" name="address" type="text" autocomplete="street-address" aria-describedby="location-help" placeholder="e.g. 123 Park Ave, San Jose, CA 95110">
-        </div>
-        <p class="help-text" id="location-help">Provide an address, or enter both coordinates. Coordinates are optional if you provide an address.</p>
+        <fieldset class="location-field">
+          <legend class="field-label">Location <span class="required">*</span></legend>
+          <div class="field">
+            <label for="address">Street address</label>
+            <input id="address" name="address" type="text" maxlength="300" autocomplete="street-address" aria-describedby="location-help" placeholder="e.g. 123 Park Ave, San Jose, CA 95110">
+          </div>
+          <p class="help-text" id="location-help">Provide an address, or enter both coordinates. Coordinates are optional if you provide an address.</p>
 
-        <div class="field-grid field-grid--two">
-          <div class="field">
-            <label for="latitude">Latitude <span class="required">*</span></label>
-            <input id="latitude" name="latitude" type="number" min="-90" max="90" step="any" inputmode="decimal" placeholder="e.g. 37.3382">
+          <div class="field-grid field-grid--two">
+            <div class="field">
+              <label for="latitude">Latitude</label>
+              <input id="latitude" name="latitude" type="number" min="-90" max="90" step="any" inputmode="decimal" placeholder="e.g. 37.3382">
+            </div>
+            <div class="field">
+              <label for="longitude">Longitude</label>
+              <input id="longitude" name="longitude" type="number" min="-180" max="180" step="any" inputmode="decimal" placeholder="e.g. -121.8863">
+            </div>
           </div>
-          <div class="field">
-            <label for="longitude">Longitude <span class="required">*</span></label>
-            <input id="longitude" name="longitude" type="number" min="-180" max="180" step="any" inputmode="decimal" placeholder="e.g. -121.8863">
-          </div>
-        </div>
+        </fieldset>
 
         <fieldset class="amenities-field">
           <legend class="field-label">Amenities <span class="optional-label">(select all that apply)</span></legend>
@@ -91,20 +112,27 @@
         </fieldset>
 
         <div class="field image-field">
-          <label for="images">Upload a photo <span class="optional-label">(optional)</span></label>
+          <label for="images">Upload photos <span class="optional-label">(optional)</span></label>
           <div class="upload-box">
             <input id="images" name="images" type="file" accept="image/jpeg,image/png,image/gif,image/webp" multiple aria-describedby="image-help">
-            <span class="upload-hint">Click to upload a photo or drag and drop</span>
+            <span class="upload-hint">Choose photos, or drag them here</span>
           </div>
+          <ul class="image-list" id="image-list" aria-live="polite"></ul>
           <p class="help-text" id="image-help">Up to 5 JPG, PNG, GIF, or WebP files; 4 MB each.</p>
         </div>
 
         <button class="submit-button" type="submit">Submit application</button>
-        <p class="form-note">Your suggestion will be reviewed by our team before it is added to the map.</p>
+        <p class="form-note">Your suggestion will be reviewed by our team before it is added to the map. <a href="privacy.html">How your details are used</a></p>
         <p class="form-message" id="form-message" role="status" aria-live="polite" hidden></p>
       </form>
     </section>
   </main>
+
+  <footer class="site-footer">
+    <nav aria-label="Footer">
+      <a href="privacy.html">Privacy</a>
+    </nav>
+  </footer>
 
   <script src="application.js"></script>
 </body>

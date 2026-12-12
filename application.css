@@ -6,7 +6,7 @@
   --color-sage: #eaf0e6;
   --color-border: #dfe8dc;
   --color-text: #183228;
-  --color-text-muted: #68776d;
+  --color-text-muted: #56645b;
   --shadow-card: 0 2px 8px rgba(20, 55, 35, 0.06);
   --radius-lg: 16px;
   --radius-md: 12px;
@@ -14,10 +14,13 @@
 
 * { box-sizing: border-box; }
 html { scroll-behavior: smooth; }
+h1, h2, h3 { text-wrap: balance; }
+/* The longhand: the "text-wrap" shorthand would also reset white-space: nowrap that a
+   paragraph inherits (Leaflet measures its popups that way) and make the popups too narrow. */
+p, li { text-wrap-style: pretty; }
 body {
   margin: 0;
-  background:
-    linear-gradient(180deg, #f4f5ee 0%, #f8f8f4 100%);
+  background: var(--color-background);
   color: var(--color-text);
   font-family: "Segoe UI", Arial, sans-serif;
   line-height: 1.5;
@@ -26,6 +29,31 @@ body {
 a { color: inherit; text-decoration: none; }
 button, input, select { font: inherit; }
 button { cursor: pointer; }
+a:focus-visible, button:focus-visible, select:focus-visible, [tabindex]:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+.site-header a:focus-visible { outline-color: #f4fbf0; }
+
+/* The form needs the site's server (server.js). site-status.js says whether this copy
+   has one: a static host such as the live site serves "closed", server.js "open". */
+html:not([data-applications="open"]) .needs-applications { display: none; }
+html[data-applications="open"] .applications-closed { display: none; }
+
+/* Out of sight until a keyboard user tabs to it. */
+.skip-link {
+  position: absolute;
+  left: 12px;
+  top: 12px;
+  z-index: 2000;
+  padding: 10px 14px;
+  border-radius: 8px;
+  background: var(--color-surface);
+  color: var(--color-primary);
+  font-weight: 700;
+  transform: translateY(-200%);
+}
+.skip-link:focus { transform: none; }
 
 .site-header {
   height: 64px;
@@ -47,15 +75,23 @@ button { cursor: pointer; }
   gap: 10px;
   font-size: 1.05rem;
   font-weight: 700;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
 }
 .brand-mark {
   display: inline-grid;
   place-items: center;
-  width: 25px;
-  height: 25px;
+  width: 26px;
+  height: 26px;
   border-radius: 9px;
   background: rgba(255,255,255,0.12);
-  font-size: 1rem;
+  font-size: 1.1rem;
+  line-height: 1;
+}
+.brand-mark svg {
+  display: block;
+  width: 18px;
+  height: 18px;
 }
 .main-nav {
   display: flex;
@@ -70,6 +106,8 @@ button { cursor: pointer; }
   color: rgba(255,255,255,0.8);
   font-size: 0.93rem;
   font-weight: 600;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
 }
 .nav-link.active {
   color: #f5fbf2;
@@ -98,16 +136,6 @@ button { cursor: pointer; }
   box-shadow: var(--shadow-card);
   padding: 22px 24px 22px;
 }
-.application-card::before {
-  content: "";
-  position: absolute;
-  left: 30px;
-  bottom: 16px;
-  width: 220px;
-  height: 118px;
-  background: radial-gradient(circle at 50% 30%, rgba(120,175,118,0.15), transparent 58%);
-  pointer-events: none;
-}
 .card-intro {
   display: flex;
   align-items: center;
@@ -121,8 +149,34 @@ button { cursor: pointer; }
   height: 58px;
   border-radius: 18px;
   background: rgba(36, 118, 83, 0.12);
+  color: var(--color-primary);
   font-size: 1.9rem;
   flex-shrink: 0;
+}
+.icon-wrap svg {
+  display: block;
+  width: 30px;
+  height: 30px;
+}
+
+/* Shown instead of the form where it cannot be sent (see site-status.js). */
+.coming-soon {
+  padding: 18px 20px;
+  border-radius: var(--radius-md);
+  background: var(--color-sage);
+}
+.coming-soon h2 {
+  margin: 0 0 6px;
+  font-size: 1.15rem;
+}
+.coming-soon p { margin: 0 0 8px; }
+.coming-soon p:last-child { margin-bottom: 0; }
+.coming-soon a,
+.form-note a {
+  color: var(--color-primary);
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 .card-intro h1 {
   margin: 0;
@@ -165,9 +219,9 @@ input[type="text"], input[type="email"], input[type="number"], select {
   background: rgba(255,255,255,0.88);
   color: var(--color-text);
 }
-input:focus, select:focus {
-  outline: 3px solid rgba(26, 98, 72, 0.14);
-  outline-offset: 1px;
+input:focus-visible, select:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
 }
 .help-text {
   margin: 6px 0 0;
@@ -182,6 +236,13 @@ input:focus, select:focus {
   padding: 0;
   margin: 20px 0 12px;
 }
+.location-field {
+  min-width: 0;
+  border: 0;
+  padding: 0;
+  margin: 6px 0 0;
+}
+.location-field .help-text { margin: -6px 0 14px; }
 .amenities-options {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -213,6 +274,10 @@ input:focus, select:focus {
   text-align: center;
   padding: 16px 20px;
 }
+.upload-box:focus-within {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
 .upload-box input {
   position: absolute;
   inset: 0;
@@ -226,6 +291,33 @@ input:focus, select:focus {
   font-size: 0.9rem;
 }
 .image-field { margin-top: 10px; }
+.image-list {
+  margin: 10px 0 0;
+  padding: 0;
+  list-style: none;
+  color: var(--color-text);
+  font-size: 0.875rem;
+}
+.image-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 4px 0;
+  overflow-wrap: anywhere;
+}
+.image-list .image-name { flex: 1; }
+.image-list .image-size { color: var(--color-text-muted); white-space: nowrap; }
+.image-remove {
+  min-height: 44px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 10px;
+  background: var(--color-sage);
+  color: var(--color-primary);
+  font-weight: 700;
+}
+.image-remove:hover { background: #dfead7; }
 .submit-button {
   width: 100%;
   min-height: 52px;
@@ -261,12 +353,57 @@ input:focus, select:focus {
   color: #7a3a2e;
 }
 
+.site-footer {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 48px;
+  padding: 0 24px;
+  background: var(--color-sage);
+  font-size: 0.875rem;
+}
+.site-footer a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  color: var(--color-primary);
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
 @media (max-width: 720px) {
   .topbar { padding: 0 16px; }
   .brand { font-size: 0.8rem; }
-  .main-nav { gap: 12px; }
-  .nav-link { font-size: 0.74rem; }
+  .main-nav { gap: 16px; }
+  .nav-link { font-size: 0.8rem; }
   .field-grid--two, .amenities-options { grid-template-columns: 1fr; }
   .application-card { padding: 18px 16px; }
   .card-intro { align-items: flex-start; }
+}
+
+/* Phones: the brand on one row, the four links on the next, none of them wrapping. */
+@media (max-width: 560px) {
+  .site-header { height: auto; }
+  .topbar {
+    flex-wrap: wrap;
+    height: auto;
+    padding: 6px 12px 0;
+  }
+  .brand { min-height: 36px; }
+  .main-nav {
+    width: 100%;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .nav-link { height: 44px; }
+}
+@media (max-width: 360px) {
+  .nav-link { font-size: 0.75rem; }
+  .main-nav { gap: 6px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  *, *::before, *::after { transition: none !important; }
 }

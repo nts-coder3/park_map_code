@@ -16,15 +16,41 @@ var STATIC_ASSETS = {
   "/park-map.css": { filename: "park-map.css", contentType: "text/css; charset=utf-8" },
   "/park-map.js": { filename: "park-map.js", contentType: "text/javascript; charset=utf-8" },
   "/application.css": { filename: "application.css", contentType: "text/css; charset=utf-8" },
-  "/application.js": { filename: "application.js", contentType: "text/javascript; charset=utf-8" }
+  "/application.js": { filename: "application.js", contentType: "text/javascript; charset=utf-8" },
+  "/favicon.svg": { filename: "favicon.svg", contentType: "image/svg+xml" }
 };
-var REVIEW_EMAIL = "nathanijunshin@gmail.com";
+var PAGES = {
+  "/": "index.html",
+  "/index.html": "index.html",
+  "/parks.html": "parks.html",
+  "/search.html": "search.html",
+  "/application.html": "application.html",
+  "/privacy.html": "privacy.html"
+};
+var PAGE_ALIASES = {
+  "/parks": "/parks.html",
+  "/search": "/search.html",
+  "/application": "/application.html",
+  "/suggest": "/application.html",
+  "/privacy": "/privacy.html"
+};
+var SITEMAP_PAGES = ["/", "/parks.html", "/search.html", "/application.html", "/privacy.html"];
+var EMAIL_PATTERN = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 var MAX_REQUEST_BYTES = 15 * 1024 * 1024;
 var MAX_IMAGE_BYTES = 4 * 1024 * 1024;
 var MAX_IMAGES = 5;
 var SUBMISSION_WINDOW_MS = 15 * 60 * 1000;
+// Applications that pass the checks: 5 per visitor per window. Refused attempts
+// (a typo, a photo that is too big) are not counted against those five; they have
+// a much higher ceiling so that nobody can flood the server with garbage.
 var SUBMISSION_LIMIT = 5;
-var submissionAttempts = new Map();
+var REFUSED_LIMIT = 30;
+// Wrong /admin passwords: 10 per visitor per 15 minutes. After that /admin answers 429
+// (with Retry-After) until the window has passed, so a password cannot be guessed at speed.
+var ADMIN_FAILURE_LIMIT = 10;
+var ADMIN_FAILURE_WINDOW_MS = 15 * 60 * 1000;
+// /admin shows this many applications per page, newest first.
+var ADMIN_PAGE_SIZE = 20;
 
 function loadEnvironmentFile(filename) {
   if (!fs.existsSync(filename)) return;
@@ -69,7 +95,8 @@ var config = {
   cookieSecure: process.env.PARK_COOKIE_SECURE !== "false"
 };
 
-function requireConfiguration() {
+function requireConfiguration(settings) {
+  settings = settings || config;
   var missing = [];
   var supabaseUrl = url.parse(config.supabaseUrl);
   if (!config.apiKey) missing.push("RESEND_API_KEY");
@@ -87,22 +114,172 @@ function requireConfiguration() {
   if (missing.length) {
     throw new Error("Configure these environment variables before starting the server: " + missing.join(", "));
   }
-  if (config.publicUrl && !/^https:\/\/[^/]+(?:\/.*)?$/i.test(config.publicUrl)) {
+  if (settings.publicUrl && !/^https:\/\/[^/]+(?:\/.*)?$/i.test(settings.publicUrl)) {
     throw new Error("PARK_PUBLIC_URL must be an HTTPS URL.");
+  }
+  if (!Number.isInteger(settings.trustProxy) || settings.trustProxy < 0 || settings.trustProxy > 10) {
+    throw new Error("TRUST_PROXY must be a whole number: how many proxies sit in front of this server (0 for none).");
   }
 }
 
-function readApplications() {
-  var content = fs.readFileSync(APPLICATIONS_FILE, "utf8");
+function readApplications(file) {
+  var content = fs.readFileSync(file || APPLICATIONS_FILE, "utf8");
   var applications = JSON.parse(content);
   if (!Array.isArray(applications)) throw new Error("Application data must be a JSON array.");
   return applications;
 }
 
-function writeApplications(applications) {
-  var temporaryFile = APPLICATIONS_FILE + ".tmp";
+function writeApplications(applications, file) {
+  var target = file || APPLICATIONS_FILE;
+  var temporaryFile = target + ".tmp";
   fs.writeFileSync(temporaryFile, JSON.stringify(applications, null, 2), { mode: 0o600 });
-  fs.renameSync(temporaryFile, APPLICATIONS_FILE);
+  fs.renameSync(temporaryFile, target);
+}
+
+// All saved applications live in one JSON file. Every change to it goes through
+// update(): it reads the file, applies the change and writes the file back in one
+// synchronous step, with nothing waited for in between. Node runs one such step at
+// a time, so two requests can never overwrite each other's changes. (The old code
+// read the file, waited up to 15 seconds for the email provider, and then wrote
+// back what it had read before, erasing everything saved in the meantime.)
+// Keep it that way: never wait (await, callbacks, timers) between read and write,
+// and run one server process per data folder.
+// A change that did nothing returns { save: false } and the file is left alone.
+//
+// Photos are not kept inside that file (a few photos made it megabytes big, and it
+// is read and written on every change). Each one is a file in photos/<id>/ next to
+// it, and the record keeps only the name, type and size.
+var PHOTO_TYPES = ["image/jpeg", "image/png", "image/gif", "image/webp"];
+
+// The file a photo is saved as: an ASCII name, whatever the visitor's own file was
+// called. The record keeps the visitor's name for the reviewer to read.
+function asciiFileName(name) {
+  return String(name).replace(/[^A-Za-z0-9._-]/g, "_").slice(0, 100);
+}
+
+function createApplicationStore(file) {
+  var photoDirectory = path.join(path.dirname(file), "photos");
+
+  function update(change) {
+    var applications = readApplications(file);
+    var outcome = change(applications) || {};
+    if (outcome.save !== false) writeApplications(applications, file);
+    return outcome;
+  }
+
+  return {
+    read: function () {
+      return readApplications(file);
+    },
+    update: update,
+    // Saves a new application: its photos first, then the record that points to them.
+    add: function (application) {
+      var directory = path.join(photoDirectory, application.id);
+      var record = Object.assign({}, application);
+      try {
+        record.images = application.images.map(function (image, index) {
+          var bytes = Buffer.from(image.data, "base64");
+          var stored = { name: image.name, type: image.type, size: bytes.length, file: index + "-" + asciiFileName(image.name) };
+          fs.mkdirSync(directory, { recursive: true, mode: 0o700 });
+          fs.writeFileSync(path.join(directory, stored.file), bytes, { mode: 0o600 });
+          return stored;
+        });
+        update(function (applications) {
+          applications.push(record);
+        });
+      } catch (error) {
+        fs.rmSync(directory, { recursive: true, force: true });
+        throw error;
+      }
+    },
+    // The bytes and type of one photo of a saved application, or null.
+    photo: function (record, index) {
+      var image = (record.images || [])[index];
+      if (!image || PHOTO_TYPES.indexOf(image.type) === -1) return null;
+      // saved before photos got their own files
+      if (typeof image.data === "string") return { type: image.type, bytes: Buffer.from(image.data, "base64") };
+      if (!/^[a-f0-9]{32}$/.test(String(record.id)) || typeof image.file !== "string"
+        || !image.file || image.file !== path.basename(image.file)) {
+        return null;
+      }
+      try {
+        return { type: image.type, bytes: fs.readFileSync(path.join(photoDirectory, record.id, image.file)) };
+      } catch (error) {
+        return null;
+      }
+    }
+  };
+}
+
+function findApplication(applications, id) {
+  return applications.find(function (record) { return record.id === id; });
+}
+
+// A limit of `limit` per key per window. Entries that have expired are dropped, so
+// the map only holds visitors who were active in the last window.
+function createRateLimiter(limit, windowMs) {
+  var entries = new Map();
+  function recent(timestamps, now) {
+    return timestamps.filter(function (timestamp) { return now - timestamp < windowMs; });
+  }
+  return {
+    isFull: function (key, now) {
+      return recent(entries.get(key) || [], now).length >= limit;
+    },
+    // Counts one more use unless the key is already at its limit.
+    take: function (key, now) {
+      entries.forEach(function (timestamps, entryKey) {
+        var fresh = recent(timestamps, now);
+        if (fresh.length) entries.set(entryKey, fresh); else entries.delete(entryKey);
+      });
+      var timestamps = entries.get(key) || [];
+      if (timestamps.length >= limit) return false;
+      timestamps.push(now);
+      entries.set(key, timestamps);
+      return true;
+    },
+    // Whole seconds until the key has room again (0 when it has room now).
+    retryAfter: function (key, now) {
+      var timestamps = recent(entries.get(key) || [], now);
+      if (timestamps.length < limit) return 0;
+      return Math.max(1, Math.ceil((timestamps[timestamps.length - limit] + windowMs - now) / 1000));
+    },
+    size: function () {
+      return entries.size;
+    }
+  };
+}
+
+// Who is asking. Behind the host's proxy every connection comes from the proxy, so
+// with TRUST_PROXY=n the address is the one the n-th proxy from the server
+// appended to X-Forwarded-For. Entries to the left of it are written by the
+// visitor and are never used.
+function visitorAddress(request, app) {
+  var connectionAddress = request.socket.remoteAddress || "unknown";
+  if (!app.trustProxy) return connectionAddress;
+  var hops = String(request.headers["x-forwarded-for"] || "").split(",")
+    .map(function (hop) { return hop.trim(); })
+    .filter(Boolean);
+  return hops[hops.length - app.trustProxy] || connectionAddress;
+}
+
+// The browser tells us where a form post came from. With "Referrer-Policy:
+// no-referrer" it sends Origin: null even from our own page, so the Origin header
+// alone cannot tell our page from another site's; Sec-Fetch-Site can: the browser
+// sets it itself and a page cannot change it. A foreign "null" (sandboxed iframe,
+// data: page) arrives with cross-site and is refused.
+function isSameOriginPost(request, app) {
+  var host = String(request.headers.host || "").toLowerCase();
+  var forwardedProto = String(request.headers["x-forwarded-proto"] || "").split(",")[0].trim().toLowerCase();
+  var scheme = request.socket.encrypted || forwardedProto === "https" ? "https" : "http";
+  var ownOrigins = [scheme + "://" + host];
+  if (app.publicOrigin) ownOrigins.push(app.publicOrigin);
+
+  var origin = request.headers.origin;
+  if (typeof origin === "string" && origin !== "null") {
+    return ownOrigins.indexOf(origin.toLowerCase()) !== -1;
+  }
+  return request.headers["sec-fetch-site"] === "same-origin";
 }
 
 function sendJson(response, statusCode, data) {
@@ -171,28 +348,33 @@ function validateImages(images) {
     "image/gif": { extension: "gif", signature: function (buffer) { var signature = buffer.slice(0, 6).toString("ascii"); return signature === "GIF87a" || signature === "GIF89a"; } },
     "image/webp": { extension: "webp", signature: function (buffer) { return buffer.length >= 12 && buffer.slice(0, 4).toString("ascii") === "RIFF" && buffer.slice(8, 12).toString("ascii") === "WEBP"; } }
   };
-  if (!Array.isArray(images) || images.length > MAX_IMAGES) throw new Error("Select no more than 5 images.");
+  if (!Array.isArray(images) || images.length > MAX_IMAGES) throw new ValidationError("Select no more than 5 images.");
 
   var totalBytes = 0;
   var validatedImages = [];
   images.forEach(function (image) {
     if (!image || typeof image.data !== "string" || typeof image.type !== "string") {
-      throw new Error("One of the selected image files is invalid.");
+      throw new ValidationError("One of the selected image files is invalid.");
     }
     var type = allowedTypes[image.type];
-    if (!type || !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(image.data)) {
-      throw new Error("Images must be valid JPG, PNG, GIF, or WebP files.");
+    if (!type || !isBase64(image.data)) {
+      throw new ValidationError("Images must be valid JPG, PNG, GIF, or WebP files.");
     }
 
     var content = Buffer.from(image.data, "base64");
     totalBytes += content.length;
     if (!content.length || content.length > MAX_IMAGE_BYTES || !type.signature(content)) {
-      throw new Error("Each image must be a valid image no larger than 4 MB.");
+      throw new ValidationError("Each image must be a valid image no larger than 4 MB.");
     }
 
-    var fileName = path.basename(String(image.name || "park-photo"))
-      .replace(/[^A-Za-z0-9._-]/g, "_")
-      .slice(0, 100);
+    // The name the reviewer reads keeps its own letters (Thai, Chinese, accents): only
+    // invisible or direction-changing characters are dropped and the characters that
+    // are not allowed in file names are replaced. The file on disk gets an ASCII name of
+    // its own (asciiFileName), and every page and email escapes this one.
+    var fileName = Array.from(path.posix.basename(String(image.name || "").replace(/\\/g, "/"))
+      .replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2066-\u2069\ufeff]/g, "")
+      .replace(/[/:*?"<>|]/g, "_")
+      .trim()).slice(0, 100).join("");
     if (!fileName || fileName === "." || fileName === "..") fileName = "park-photo." + type.extension;
     validatedImages.push({
       name: fileName,
@@ -200,45 +382,56 @@ function validateImages(images) {
       data: image.data
     });
   });
-  if (totalBytes > 10 * 1024 * 1024) throw new Error("The total size of the images must be no more than 10 MB.");
+  if (totalBytes > 10 * 1024 * 1024) throw new ValidationError("The total size of the images must be no more than 10 MB.");
   return validatedImages;
 }
 
+// One line of text: line breaks, tabs and other control characters become a space, so a
+// value can never start a new line in an email header (the subject holds the park name)
+// or in /admin. The form's own fields cannot hold line breaks; a direct API call can.
+function singleLine(value) {
+  return String(value).replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g, " ").trim();
+}
+
+// A coordinate is a plain decimal number such as 37.3382 or -121.8863. Hex (0x25),
+// exponents (3.73e1) and the like are refused: other programs read them differently.
+var COORDINATE_PATTERN = /^-?\d{1,3}(?:\.\d+)?$/;
+
 function validateApplication(input) {
-  if (!input || typeof input !== "object") throw new Error("Enter the application details.");
+  if (!input || typeof input !== "object") throw new ValidationError("Enter the application details.");
   var email = String(input.email || "").trim();
-  var parkName = String(input.parkName || "").trim();
-  var address = String(input.address || "").trim();
+  var parkName = singleLine(input.parkName || "");
+  var address = singleLine(input.address || "");
   var latitude = input.latitude === undefined || input.latitude === null ? "" : String(input.latitude).trim();
   var longitude = input.longitude === undefined || input.longitude === null ? "" : String(input.longitude).trim();
   var amenities = input.amenities === undefined ? [] : input.amenities;
-  var otherAmenity = String(input.otherAmenity || "").trim();
+  var otherAmenity = singleLine(input.otherAmenity || "");
   var otherAmenitySelected = input.otherAmenitySelected === true;
 
   if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-    throw new Error("Enter a valid email address.");
+    throw new ValidationError("Enter a valid email address.");
   }
-  if (!parkName || parkName.length > 120) throw new Error("Enter a park name no longer than 120 characters.");
-  if (address.length > 300) throw new Error("The street address must be 300 characters or fewer.");
+  if (!parkName || parkName.length > 120) throw new ValidationError("Enter a park name no longer than 120 characters.");
+  if (address.length > 300) throw new ValidationError("The street address must be 300 characters or fewer.");
   if (!Array.isArray(amenities) || amenities.length > 50
     || amenities.some(function (amenity) {
       return typeof amenity !== "string" || !amenity.trim() || amenity.trim().length > 100;
     })) {
-    throw new Error("Select valid park amenities.");
+    throw new ValidationError("Select valid park amenities.");
   }
-  amenities = Array.from(new Set(amenities.map(function (amenity) { return amenity.trim(); })));
-  if (otherAmenity.length > 100) throw new Error("Other amenities must be 100 characters or fewer.");
-  if (otherAmenitySelected && !otherAmenity) throw new Error("Enter the other park amenity.");
-  if (!otherAmenitySelected && otherAmenity) throw new Error("Select Other to enter another park amenity.");
+  amenities = Array.from(new Set(amenities.map(singleLine)));
+  if (otherAmenity.length > 100) throw new ValidationError("Other amenities must be 100 characters or fewer.");
+  if (otherAmenitySelected && !otherAmenity) throw new ValidationError("Enter the other park amenity.");
+  if (!otherAmenitySelected && otherAmenity) throw new ValidationError("Select Other to enter another park amenity.");
 
   if ((!address && (!latitude || !longitude)) || (Boolean(latitude) !== Boolean(longitude))) {
-    throw new Error("Enter a street address or both latitude and longitude.");
+    throw new ValidationError("Enter a street address or both latitude and longitude.");
   }
-  if (latitude && (!Number.isFinite(Number(latitude)) || Number(latitude) < -90 || Number(latitude) > 90)) {
-    throw new Error("Enter a valid latitude between -90 and 90.");
+  if (latitude && (!COORDINATE_PATTERN.test(latitude) || Number(latitude) < -90 || Number(latitude) > 90)) {
+    throw new ValidationError("Enter a valid latitude between -90 and 90.");
   }
-  if (longitude && (!Number.isFinite(Number(longitude)) || Number(longitude) < -180 || Number(longitude) > 180)) {
-    throw new Error("Enter a valid longitude between -180 and 180.");
+  if (longitude && (!COORDINATE_PATTERN.test(longitude) || Number(longitude) < -180 || Number(longitude) > 180)) {
+    throw new ValidationError("Enter a valid longitude between -180 and 180.");
   }
 
   return {
@@ -246,8 +439,9 @@ function validateApplication(input) {
     email: email,
     parkName: parkName,
     address: address,
-    latitude: latitude,
-    longitude: longitude,
+    // saved as the plain number ("037.50" becomes "37.5")
+    latitude: latitude ? String(Number(latitude)) : "",
+    longitude: longitude ? String(Number(longitude)) : "",
     amenities: amenities,
     otherAmenity: otherAmenity,
     images: validateImages(input.images || []),
@@ -255,21 +449,6 @@ function validateApplication(input) {
     notificationStatus: "pending",
     createdAt: new Date().toISOString()
   };
-}
-
-function withinSubmissionLimit(request) {
-  var now = Date.now();
-  var address = request.socket.remoteAddress || "unknown";
-  var attempts = (submissionAttempts.get(address) || []).filter(function (timestamp) {
-    return now - timestamp < SUBMISSION_WINDOW_MS;
-  });
-  if (attempts.length >= SUBMISSION_LIMIT) {
-    submissionAttempts.set(address, attempts);
-    return false;
-  }
-  attempts.push(now);
-  submissionAttempts.set(address, attempts);
-  return true;
 }
 
 function sendResendEmail(message, callback) {
@@ -310,7 +489,8 @@ function sendResendEmail(message, callback) {
   request.end(requestBody);
 }
 
-function applicationEmailMarkup(application) {
+function applicationEmailMarkup(application, settings) {
+  settings = settings || config;
   var location = [];
   var amenities = (application.amenities || []).slice();
   if (application.otherAmenity) amenities.push("Other: " + application.otherAmenity);
@@ -321,7 +501,7 @@ function applicationEmailMarkup(application) {
   if (amenities.length) {
     location.push("<p><strong>Amenities:</strong> " + amenities.map(escapeHtml).join(", ") + "</p>");
   }
-  var adminUrl = config.publicUrl ? config.publicUrl + "/admin" : "";
+  var adminUrl = settings.publicUrl ? settings.publicUrl + "/admin" : "";
   var reviewLink = adminUrl
     ? '<a href="' + escapeHtml(adminUrl) + '">' + escapeHtml(adminUrl) + "</a>"
     : "<code>/admin</code> on the deployed park-map site";
@@ -334,8 +514,9 @@ function applicationEmailMarkup(application) {
     + " and approve or decline it to email the applicant.</p>";
 }
 
-function createReviewEmail(application) {
-  var adminUrl = config.publicUrl ? config.publicUrl + "/admin" : "";
+function createReviewEmail(application, settings) {
+  settings = settings || config;
+  var adminUrl = settings.publicUrl ? settings.publicUrl + "/admin" : "";
   var attachments = application.images.map(function (image) {
     return {
       filename: image.name,
@@ -344,11 +525,11 @@ function createReviewEmail(application) {
     };
   });
   return {
-    from: config.from,
-    to: [REVIEW_EMAIL],
+    from: settings.from,
+    to: [settings.reviewEmail],
     reply_to: application.email,
     subject: "Park application: " + application.parkName,
-    html: applicationEmailMarkup(application),
+    html: applicationEmailMarkup(application, settings),
     text: "New park application\nPark: " + application.parkName
       + "\nApplicant email: " + application.email
       + (application.address ? "\nAddress: " + application.address : "")
@@ -364,8 +545,24 @@ function createReviewEmail(application) {
   };
 }
 
-function notifyReviewTeam(application, callback) {
-  sendResendEmail(createReviewEmail(application), callback);
+// Sends one email through app.sendEmail. The callback runs once, also when the
+// sender throws instead of reporting an error.
+function deliverEmail(app, message, callback) {
+  var finished = false;
+  function finish(error) {
+    if (finished) return;
+    finished = true;
+    callback(error);
+  }
+  try {
+    app.sendEmail(message, finish);
+  } catch (error) {
+    finish(error);
+  }
+}
+
+function notifyReviewTeam(application, app, callback) {
+  deliverEmail(app, createReviewEmail(application, app), callback);
 }
 
 function renderAdminPage(applications, csrfToken) {
@@ -397,12 +594,21 @@ function renderAdminPage(applications, csrfToken) {
       ? '<p class="notice notice--error">The review email could not be sent. This application is still saved.</p>'
       : "";
     return '<article class="application-card"><div class="card-heading"><h2>' + escapeHtml(application.parkName)
-      + '</h2><span class="status status--' + escapeHtml(application.status) + '">' + escapeHtml(application.status)
+      + '</h2><span class="status status--' + escapeHtml(application.status) + '">'
+      + escapeHtml(application.status === "rejected" ? "declined" : application.status)
       + "</span></div><p><strong>Applicant:</strong> <a href=\"mailto:" + escapeHtml(application.email) + "\">"
       + escapeHtml(application.email) + "</a></p>" + location + "<p><strong>Submitted:</strong> "
       + escapeHtml(application.createdAt) + "</p>" + notice + (images ? '<div class="images">' + images + "</div>" : "")
       + decision + "</article>";
   }).join("");
+
+  var pager = pageCount > 1
+    ? '<nav class="pager" aria-label="Application pages">'
+      + (page > 1 ? '<a href="' + adminListUrl(page - 1) + '">Newer</a>' : "")
+      + "<span>Page " + page + " of " + pageCount + " · " + applications.length + " applications</span>"
+      + (page < pageCount ? '<a href="' + adminListUrl(page + 1) + '">Older</a>' : "")
+      + "</nav>"
+    : "";
 
   return "<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"UTF-8\">"
     + '<meta name="viewport" content="width=device-width, initial-scale=1"><title>Application review | Bay Area Parks</title>'
@@ -425,6 +631,7 @@ function renderAdminPage(applications, csrfToken) {
     + '<input type="hidden" name="csrfToken" value="' + escapeHtml(csrfToken) + '">'
     + '<button type="submit">Sign out</button></form><h1>Park application review</h1></header><main>'
     + (cards || '<p class="empty">There are no applications yet.</p>')
+    + pager
     + "</main></body></html>";
 }
 
@@ -451,11 +658,18 @@ function renderAdminLogin(csrfToken, message) {
 function handleApplicationSubmission(request, response) {
   if (!withinSubmissionLimit(request)) {
     sendJson(response, 429, { error: "Too many applications from this connection. Please try again later." });
+  }
+
+  // A visitor who is already at a limit is turned away before the body is read.
+  // This counts nothing: only attempts that are really made are counted, below.
+  if (app.acceptedLimiter.isFull(visitor, Date.now()) || app.refusedLimiter.isFull(visitor, Date.now())) {
+    refuseTooMany();
     return;
   }
 
   readRequestBody(request, MAX_REQUEST_BYTES, function (bodyError, body) {
     if (bodyError) {
+      app.refusedLimiter.take(visitor, Date.now());
       sendJson(response, 413, { error: bodyError.message });
       return;
     }
@@ -464,42 +678,46 @@ function handleApplicationSubmission(request, response) {
     try {
       application = validateApplication(JSON.parse(body));
     } catch (error) {
-      sendJson(response, 400, { error: error instanceof SyntaxError ? "The application data is invalid." : error.message });
+      if (error instanceof SyntaxError || error instanceof ValidationError) {
+        app.refusedLimiter.take(visitor, Date.now());
+        sendJson(response, 400, { error: error instanceof SyntaxError ? "The application data is invalid." : error.message });
+      } else {
+        console.error("Could not check a park application:", error.message);
+        sendJson(response, 500, { error: "The application could not be saved. Please try again later." });
+      }
       return;
     }
 
-    var applications;
+    // Only an application that passed the checks uses up one of the visitor's five.
+    if (!app.acceptedLimiter.take(visitor, Date.now())) {
+      refuseTooMany();
+      return;
+    }
+
     try {
-      applications = readApplications();
-      applications.push(application);
-      writeApplications(applications);
+      app.store.add(application);
     } catch (error) {
       console.error("Could not save a park application:", error.message);
       sendJson(response, 500, { error: "The application could not be saved. Please try again later." });
       return;
     }
 
-    notifyReviewTeam(application, function (emailError) {
-      if (emailError) {
-        application.notificationStatus = "failed";
-        try {
-          writeApplications(applications);
-        } catch (error) {
-          console.error("Could not save the email notification status:", error.message);
-        }
-        console.error("Could not notify the review team for application " + application.id + ".");
-        sendJson(response, 502, {
-          error: "Your application was saved, but the review team could not be notified. Please contact the park guide team."
-        });
-        return;
-      }
-
-      application.notificationStatus = "sent";
+    notifyReviewTeam(application, app, function (emailError) {
+      if (emailError) console.error("Could not notify the review team for application " + application.id + ".");
+      // Only this application's status changes. The file is read again first, because
+      // other applications and decisions may have been saved while the email was on
+      // its way.
       try {
-        writeApplications(applications);
+        app.store.update(function (applications) {
+          var record = findApplication(applications, application.id);
+          if (!record) return { save: false };
+          record.notificationStatus = emailError ? "failed" : "sent";
+        });
       } catch (error) {
-        console.error("Could not update the application notification status:", error.message);
+        console.error("Could not save the email notification status:", error.message);
       }
+      // The application is saved either way, and /admin shows when the review email
+      // failed, so the applicant gets the same answer.
       sendJson(response, 201, { id: application.id, status: application.status });
     });
   });
@@ -748,28 +966,47 @@ function createServer(options) {
       return;
     }
 
-    if (request.method === "GET" && (pathname === "/" || pathname === "/index.html" || pathname === "/application.html" || pathname === "/search.html" || pathname === "/parks.html")) {
-      var filename = pathname === "/" ? "index.html" : pathname.slice(1);
-      fs.readFile(path.join(ROOT, filename), function (error, content) {
-        if (error) {
-          response.writeHead(404, { "Content-Type": "text/plain; charset=utf-8" });
-          response.end("Page not found.");
-          return;
-        }
-        response.writeHead(200, {
-          "Content-Type": "text/html; charset=utf-8",
-          "Cache-Control": "no-cache",
-          "Referrer-Policy": pathname === "/application.html"
-            ? "no-referrer"
-            : "strict-origin-when-cross-origin"
-        });
-        response.end(content);
-      });
+    // Whether this copy of the site can take suggestions. A static host (the live site)
+    // serves the repo's site-status.js, which says "closed": nothing there answers the
+    // form. This server answers the same address, so here the form is "open".
+    if (method === "GET" && pathname === "/site-status.js") {
+      sendText(response, "text/javascript; charset=utf-8", 'document.documentElement.dataset.applications = "open";\n');
       return;
     }
 
-    response.writeHead(404, { "Content-Type": "text/plain; charset=utf-8" });
-    response.end("Not found.");
+    var staticAsset = STATIC_ASSETS[pathname];
+    if (method === "GET" && staticAsset) {
+      sendStaticFile(request, response, staticAsset.filename, staticAsset.contentType, {}, "Asset not found.");
+      return;
+    }
+
+    if (method === "GET" && PAGES[pathname]) {
+      sendStaticFile(request, response, PAGES[pathname], "text/html; charset=utf-8", {
+        "Referrer-Policy": pathname === "/application.html"
+          ? "no-referrer"
+          : "strict-origin-when-cross-origin"
+      }, "Page not found.");
+      return;
+    }
+
+    if (method === "GET" && pathname === "/robots.txt") {
+      sendText(response, "text/plain; charset=utf-8", robotsText(app));
+      return;
+    }
+    // The sitemap needs the site's real address, so it exists once PARK_PUBLIC_URL is set.
+    if (method === "GET" && pathname === "/sitemap.xml" && app.publicUrl) {
+      sendText(response, "application/xml; charset=utf-8", sitemapXml(app));
+      return;
+    }
+
+    var redirectTarget = method === "GET" ? pageRedirectTarget(pathname) : "";
+    if (redirectTarget) {
+      response.writeHead(301, { Location: redirectTarget + requestUrl.search, "Cache-Control": "no-cache" });
+      response.end();
+      return;
+    }
+
+    sendNotFound(response, method);
   });
 }
 
@@ -801,8 +1038,10 @@ if (require.main === module) {
 
 module.exports = {
   createServer: createServer,
+  createRateLimiter: createRateLimiter,
   createReviewEmail: createReviewEmail,
   renderAdminPage: renderAdminPage,
+  requireConfiguration: requireConfiguration,
   validateApplication: validateApplication,
   validateImages: validateImages
 };

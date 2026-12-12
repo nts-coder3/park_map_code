@@ -89,8 +89,8 @@ var gifApplication = backend.validateApplication({
   }]
 });
 assert.strictEqual(gifApplication.images[0].name, "park.gif");
-var reviewEmail = backend.createReviewEmail(gifApplication);
-assert.deepStrictEqual(reviewEmail.to, ["nathanijunshin@gmail.com"]);
+var reviewEmail = backend.createReviewEmail(gifApplication, { from: "parks@example.com", reviewEmail: "review@example.com", publicUrl: "" });
+assert.deepStrictEqual(reviewEmail.to, ["review@example.com"]);
 assert.strictEqual(reviewEmail.reply_to, "neighbor@example.com");
 assert.strictEqual(reviewEmail.attachments.length, 1);
 assert(reviewEmail.text.indexOf("Photo Park") !== -1);

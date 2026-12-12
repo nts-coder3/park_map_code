@@ -8,6 +8,74 @@
     const otherAmenityInput = document.getElementById("other-amenity");
     const submitButton = applicationForm.querySelector('button[type="submit"]');
     const formMessage = document.getElementById("form-message");
+    const imageList = document.getElementById("image-list");
+    const FALLBACK_ERROR = "The application could not be submitted. Please try again.";
+
+    // Messages from our own server and our own file checks are shown as they are. Anything
+    // else ("Failed to fetch", a proxy's HTML error page) is not for the visitor to read.
+    class FormError extends Error {}
+
+    function formatSize(bytes) {
+      return bytes >= 1024 * 1024
+        ? `${(bytes / (1024 * 1024)).toFixed(1)} MB`
+        : `${Math.max(1, Math.round(bytes / 1024))} KB`;
+    }
+
+    // A file input cannot drop one of its files by itself; a DataTransfer can hand it the
+    // rest. Browsers without it (very old ones) keep the list without Remove buttons.
+    const canRemoveImages = (() => {
+      try {
+        return typeof DataTransfer === "function" && Boolean(new DataTransfer().files);
+      } catch (error) {
+        return false;
+      }
+    })();
+
+    function removeImage(index) {
+      const remaining = new DataTransfer();
+      Array.from(imageInput.files).forEach((file, position) => {
+        if (position !== index) remaining.items.add(file);
+      });
+      imageInput.files = remaining.files;
+      imageInput.setCustomValidity("");
+      renderChosenImages();
+      // keep the keyboard where it was: on the next Remove button, or back on the picker
+      const buttons = imageList.querySelectorAll(".image-remove");
+      (buttons[Math.min(index, buttons.length - 1)] || imageInput).focus();
+    }
+
+    // The chosen photos, by name and size, so the visitor can see the choice was made,
+    // each with a button that takes it off the list.
+    function renderChosenImages() {
+      imageList.replaceChildren();
+      Array.from(imageInput.files).forEach((file, index) => {
+        const item = document.createElement("li");
+        const name = document.createElement("span");
+        const size = document.createElement("span");
+        name.className = "image-name";
+        name.textContent = file.name;
+        size.className = "image-size";
+        size.textContent = formatSize(file.size);
+        item.append(name, size);
+        if (canRemoveImages) {
+          const remove = document.createElement("button");
+          remove.type = "button";
+          remove.className = "image-remove";
+          remove.textContent = "Remove";
+          remove.setAttribute("aria-label", `Remove ${file.name}`);
+          remove.addEventListener("click", () => removeImage(index));
+          item.append(remove);
+        }
+        imageList.append(item);
+      });
+    }
+
+    // The number a coordinate field holds, written out plainly: "3.73e1" goes as "37.3".
+    // The server takes plain decimals only.
+    function coordinateValue(input) {
+      if (!Number.isFinite(input.valueAsNumber)) return input.value.trim();
+      return input.valueAsNumber.toFixed(7).replace(/\.?0+$/, "");
+    }
 
     otherAmenityToggle.addEventListener("change", () => {
       otherAmenityField.hidden = !otherAmenityToggle.checked;
@@ -15,10 +83,17 @@
       if (!otherAmenityToggle.checked) otherAmenityInput.value = "";
     });
 
-    [addressInput, latitudeInput, longitudeInput].forEach((input) => {
-      input.addEventListener("input", () => input.setCustomValidity(""));
+    // The three location fields are checked together, so a message on one of them goes away
+    // when any of them changes. Otherwise the browser keeps refusing the form over the
+    // address even after both coordinates are filled in.
+    const locationInputs = [addressInput, latitudeInput, longitudeInput];
+    locationInputs.forEach((input) => {
+      input.addEventListener("input", () => locationInputs.forEach((field) => field.setCustomValidity("")));
     });
-    imageInput.addEventListener("change", () => imageInput.setCustomValidity(""));
+    imageInput.addEventListener("change", () => {
+      imageInput.setCustomValidity("");
+      renderChosenImages();
+    });
 
     applicationForm.addEventListener("submit", (event) => {
       event.preventDefault();
@@ -97,13 +172,17 @@
         })
       }).then((response) => response.json().then((result) => {
         if (!response.ok) {
-          throw new Error(result.error || "The application could not be submitted. Please try again.");
+          throw new FormError((result && result.error) || FALLBACK_ERROR);
+        }
+        if (!result || !result.id) {
+          throw new FormError(FALLBACK_ERROR);
         }
         return result;
       }))).then(() => {
         formMessage.textContent = "Application submitted for review. We’ll email you when a decision is made.";
         formMessage.hidden = false;
         applicationForm.reset();
+        renderChosenImages();
         otherAmenityField.hidden = true;
         otherAmenityInput.required = false;
       }).catch((error) => {

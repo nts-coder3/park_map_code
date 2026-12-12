@@ -4,19 +4,31 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="theme-color" content="#f4f6ef">
+  <meta name="description" content="Discover parks, amenities, and green spaces across the Bay Area.">
   <title>Bay Area Parks</title>
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="canonical" href="https://bayareaparks.vercel.app/">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Bay Area Parks">
+  <meta property="og:title" content="Bay Area Parks">
+  <meta property="og:description" content="Discover parks, amenities, and green spaces across the Bay Area.">
+  <meta property="og:url" content="https://bayareaparks.vercel.app/">
+  <meta name="twitter:card" content="summary">
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
-  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet.markercluster/1.5.3/MarkerCluster.css">
-  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet.markercluster/1.5.3/MarkerCluster.Default.css">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet.markercluster/1.5.3/MarkerCluster.css" integrity="sha512-mQ77VzAakzdpWdgfL/lM1ksNy89uFgibRQANsNneSTMD/bj0Y/8+94XMwYhnbzx8eki2hrbPpDm0vD0CiT2lcg==" crossorigin="">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet.markercluster/1.5.3/MarkerCluster.Default.css" integrity="sha512-6ZCLMiYwTeli2rVh3XAPxy3YoR5fVxGdH/pz+KMCzRY2M65Emgkw00Yqmhh8qLGeYQ3LbVZGdmOX9KUjSKr0TA==" crossorigin="">
   <link rel="stylesheet" href="park-map.css">
+  <script src="site-status.js"></script>
 </head>
 <body data-page="map">
+  <a class="skip-link" href="#main">Skip to main content</a>
+  <a class="skip-link" href="#park-map">Skip to the map</a>
   <header class="site-header">
     <div class="topbar">
-      <div class="brand" aria-label="Bay Area Parks home">
-        <span class="brand-mark" aria-hidden="true">🌳</span>
+      <a class="brand" href="index.html" aria-label="Bay Area Parks home">
+        <span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><path d="M12 2.5 7 9h2l-4 5h5v6h4v-6h5l-4-5h2L12 2.5Z" fill="currentColor"/></svg></span>
         <span>Bay Area Parks</span>
-      </div>
+      </a>
       <nav class="main-nav" aria-label="Main navigation">
         <div class="mode-switch" role="group" aria-label="Park browsing mode">
           <button class="nav-link active" type="button" data-mode="explore" aria-pressed="true">Explore</button>
@@ -54,7 +66,10 @@
           </label>
           <button class="clear-button" id="clear-filters" type="button">Clear all</button>
         </div>
-        <div class="search-tags" id="search-tags" aria-live="polite"></div>
+        <details class="amenity-filter">
+          <summary>Filter by amenity <span class="amenity-filter-count" id="amenity-filter-count"></span></summary>
+          <div class="search-tags" id="search-tags" aria-live="polite"></div>
+        </details>
       </div>
       <div class="results-row">
         <strong id="park-count">100 parks</strong>
@@ -201,8 +216,14 @@
     </section>
   </main>
 
+  <footer class="site-footer">
+    <nav aria-label="Footer">
+      <a href="privacy.html">Privacy</a>
+    </nav>
+  </footer>
+
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet.markercluster/1.5.3/leaflet.markercluster.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet.markercluster/1.5.3/leaflet.markercluster.min.js" integrity="sha512-TiMWaqipFi2Vqt4ugRzsF8oRoGFlFFuqIi30FFxEPNw58Ov9mOy6LgC05ysfkxwLE0xVeZtmr92wVg9siAFRWA==" crossorigin=""></script>
   <script src="park-map.js"></script>
 </body>
 </html>
