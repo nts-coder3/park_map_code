@@ -31,7 +31,7 @@ Use Node.js 18 or newer.
    PARK_REVIEW_EMAIL=review-inbox@example.com
    PARK_PUBLIC_URL=
    TRUST_PROXY=0
-   ADMIN_PASSKEY=replace_with_a_long_random_passkey_at_least_20_chars
+   ADMIN_PASSKEY=replace_with_your_admin_passkey
    PARK_COOKIE_SECURE=false
    ```
 
@@ -41,7 +41,7 @@ Use Node.js 18 or newer.
 
    `PARK_REVIEW_EMAIL` is the inbox that receives new suggestions. It is required: the server does not start without it.
 
-   `ADMIN_PASSKEY` is the one passkey that signs the administrator in at `/admin/login`. It is required and must be at least 20 characters; the server does not start without it. Make it long and random, for example from PowerShell: `[Convert]::ToBase64String([Security.Cryptography.RandomNumberGenerator]::GetBytes(30))`. Set it on the host (on Render: Environment), never in the code, and share it only with the people who review applications. To lock everyone out, change it and restart the server.
+   `ADMIN_PASSKEY` is the one passkey that signs the administrator in at `/admin/login`. It is required (any length); the server does not start without it. A long random one is hardest to guess, for example from PowerShell: `[Convert]::ToBase64String([Security.Cryptography.RandomNumberGenerator]::GetBytes(30))`. Set it on the host (on Render: Environment), never in the code, and share it only with the people who review applications. To lock everyone out, change it and restart the server.
 
    `PARK_COOKIE_SECURE=false` lets the admin sign-in cookie work on `http://127.0.0.1` while developing. Leave it out (or set `true`) on the public HTTPS site.
 

@@ -8,7 +8,6 @@ var SESSION_TTL_MS = 8 * 60 * 60 * 1000;
 var LOGIN_CSRF_TTL_MS = 10 * 60;
 var LOGIN_WINDOW_MS = 15 * 60 * 1000;
 var LOGIN_LIMIT = 5;
-var MIN_PASSKEY_LENGTH = 20;
 
 function safeEqual(left, right) {
   var leftHash = crypto.createHash("sha256").update(String(left || "")).digest();
@@ -152,8 +151,8 @@ function createAdminAuth(config, addressOf) {
       callback(400);
       return;
     }
-    // A missing or short passkey setting never lets anyone in (startup refuses it too).
-    if (typeof config.adminPasskey !== "string" || config.adminPasskey.length < MIN_PASSKEY_LENGTH) {
+    // A missing passkey setting never lets anyone in (startup refuses it too).
+    if (typeof config.adminPasskey !== "string" || !config.adminPasskey) {
       callback(503);
       return;
     }
@@ -200,7 +199,6 @@ function createAdminAuth(config, addressOf) {
 
 module.exports = {
   createAdminAuth: createAdminAuth,
-  MIN_PASSKEY_LENGTH: MIN_PASSKEY_LENGTH,
   // Whether a form post came from this site's own page. publicOrigin (optional) is the
   // site's configured public address.
   isSameOrigin: function (request, cookieSecure, publicOrigin) {

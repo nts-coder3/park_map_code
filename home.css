@@ -1,0 +1,293 @@
+/* Landing page (home.html). Built to Figma "Landing — Desktop 1440 / Mobile 390 — Option B".
+   Colours, header, footer and skip link come from park-map.css. Gelasio (titles) and Arimo
+   (text) in Figma are the metric twins of Georgia and Arial used here. */
+
+.home-shell {
+  max-width: 1180px;
+  margin: 0 auto;
+  padding: 40px 24px 72px;
+  display: flex;
+  flex-direction: column;
+  gap: 64px;
+  font-family: Arial, "Arimo", "Liberation Sans", sans-serif;
+}
+
+/* Hero: the scenic banner with the two main actions */
+.home-hero {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 20px;
+  padding: 44px 40px 40px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: linear-gradient(180deg, #eef2e7, #edf5ec);
+}
+.home-hero-copy {
+  flex: 0 1 612px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.home-hero h1 {
+  margin: 0;
+  font-family: Georgia, "Gelasio", "Times New Roman", serif;
+  font-size: 58px;
+  font-weight: 700;
+  line-height: 1.06;
+  letter-spacing: -0.06em;
+  color: var(--color-text);
+}
+.home-intro {
+  margin: 0;
+  padding-top: 10px;
+  font-size: 17px;
+  line-height: 1.5;
+  color: var(--color-text-muted);
+}
+.home-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding-top: 10px;
+}
+.home-count {
+  margin: 0;
+  font-size: 15px;
+  line-height: 1.5;
+  color: var(--color-text-muted);
+}
+.home-hero-art {
+  flex: 0 0 420px;
+  display: flex;
+  align-items: flex-end;
+}
+.home-hero-art svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+/* Buttons: Figma Button Submit (primary) and the outlined secondary */
+.home-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 52px;
+  padding: 0 24px;
+  border-radius: var(--radius-md);
+  font-size: 17px;
+  font-weight: 700;
+  line-height: 1.5;
+  white-space: nowrap;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+.home-button--primary {
+  background: var(--color-primary);
+  color: #ffffff;
+}
+.home-button--primary:hover { background: var(--color-primary-hover); }
+.home-button--secondary {
+  border: 1px solid var(--color-border);
+  background: rgba(255, 255, 255, 0.8);
+  color: var(--color-primary);
+}
+.home-button--secondary:hover { background: #ffffff; border-color: #bfd3be; }
+
+/* Sections */
+.home-section h2,
+.home-band h2 {
+  margin: 0;
+  font-size: 29px;
+  font-weight: 700;
+  line-height: 1.15;
+  letter-spacing: -0.04em;
+  color: var(--color-text);
+}
+.home-section > h2 { margin-bottom: 20px; }
+.home-amenities > h2 { margin-bottom: 8px; }
+.home-section-intro {
+  margin: 0;
+  font-size: 16px;
+  line-height: 1.5;
+  color: var(--color-text-muted);
+}
+
+/* What you can do: three feature cards */
+.home-cards {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 20px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.home-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 22px;
+  border: 1px solid var(--color-border);
+  border-radius: 14px;
+  background: var(--color-surface);
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+.home-card:hover,
+.home-card:focus-within {
+  border-color: #bfd3be;
+  box-shadow: var(--shadow-card);
+}
+.home-card-icon {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  margin-bottom: 4px;
+  border-radius: 50%;
+  background: var(--color-sage);
+}
+.home-card svg {
+  fill: none;
+  stroke: var(--color-primary);
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.home-card-icon svg { width: 24px; height: 24px; }
+.home-card h3 {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 1.2;
+  letter-spacing: -0.02em;
+  color: var(--color-text);
+}
+.home-card p {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--color-text);
+}
+.home-card-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  align-self: flex-start;
+  padding-top: 6px;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.5;
+  color: var(--color-primary);
+}
+/* the whole card is the link's hit area */
+.home-card-link::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 14px;
+}
+.home-card-link svg { width: 16px; height: 16px; }
+.home-card-link:hover { text-decoration: underline; text-underline-offset: 3px; }
+
+/* Amenity chips (Figma Chip, Kind=Amenity) */
+.home-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0;
+  padding: 10px 0 0;
+  list-style: none;
+}
+.home-chips li {
+  display: inline-flex;
+  align-items: center;
+  min-height: 31px;
+  padding: 0 9px;
+  border: 1px solid #bfd3be;
+  border-radius: 999px;
+  background: var(--color-sage);
+  color: var(--color-primary);
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.5;
+}
+
+/* Suggest a park band */
+.home-band {
+  display: flex;
+  align-items: center;
+  gap: 32px;
+  padding: 32px 40px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-sage);
+}
+.home-band-copy {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.home-band p {
+  margin: 0;
+  font-size: 16px;
+  line-height: 1.5;
+  color: var(--color-text-muted);
+}
+
+body[data-page="home"] .site-footer { min-height: 56px; }
+
+/* Tablet: cards stack in two columns, the art shrinks */
+@media (max-width: 1024px) {
+  .home-hero-art { flex-basis: 320px; }
+  .home-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+/* Phones: Figma "Landing — Mobile 390" */
+@media (max-width: 720px) {
+  .home-shell {
+    padding: 20px 16px 48px;
+    gap: 44px;
+  }
+  .home-hero {
+    flex-direction: column;
+    align-items: stretch;
+    padding: 31px 19px 25px;
+  }
+  .home-hero-copy {
+    flex-basis: auto;
+    gap: 12px;
+    padding-top: 8px;
+  }
+  .home-hero h1 { font-size: 35px; }
+  .home-actions {
+    flex-direction: column;
+    gap: 10px;
+    padding-top: 6px;
+  }
+  .home-button { width: 100%; }
+  .home-hero-art {
+    flex-basis: auto;
+    width: 304px;
+    max-width: 100%;
+  }
+  .home-section > h2 { margin-bottom: 16px; }
+  .home-amenities > h2 { margin-bottom: 8px; }
+  .home-cards {
+    grid-template-columns: 1fr;
+    gap: 16px;
+  }
+  .home-chips { padding-top: 8px; }
+  .home-band {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 16px;
+    padding: 24px 20px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .home-button,
+  .home-card { transition: none; }
+}

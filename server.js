@@ -91,8 +91,7 @@ var config = {
   // How many proxies (the host's load balancer, a CDN) sit in front of this server.
   // 0 = none: visitors are told apart by the connection's own address.
   trustProxy: process.env.TRUST_PROXY ? Number(process.env.TRUST_PROXY) : 0,
-  // The one passkey that signs the administrator in at /admin/login (at least 20
-  // characters). It is a setting only: never logged, never written into a page.
+  // The one passkey that signs the administrator in at /admin/login. It is a setting only: never logged, never written into a page.
   adminPasskey: process.env.ADMIN_PASSKEY,
   cookieSecure: process.env.PARK_COOKIE_SECURE !== "false"
 };
@@ -103,8 +102,8 @@ function requireConfiguration(settings) {
   if (!settings.apiKey) missing.push("RESEND_API_KEY");
   if (!settings.from || !EMAIL_PATTERN.test(settings.from)) missing.push("RESEND_FROM_EMAIL");
   if (!settings.reviewEmail || !EMAIL_PATTERN.test(settings.reviewEmail)) missing.push("PARK_REVIEW_EMAIL");
-  if (typeof settings.adminPasskey !== "string" || settings.adminPasskey.length < authModule.MIN_PASSKEY_LENGTH) {
-    missing.push("ADMIN_PASSKEY (at least " + authModule.MIN_PASSKEY_LENGTH + " characters)");
+  if (typeof settings.adminPasskey !== "string" || !settings.adminPasskey) {
+    missing.push("ADMIN_PASSKEY");
   }
   if (typeof process.env.PARK_COOKIE_SECURE !== "undefined"
     && process.env.PARK_COOKIE_SECURE !== "true" && process.env.PARK_COOKIE_SECURE !== "false") {

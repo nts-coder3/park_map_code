@@ -131,11 +131,14 @@ test("a wrong, empty or overlong passkey is refused; a bad CSRF token too", asyn
   });
 });
 
-test("a missing or short ADMIN_PASSKEY setting lets nobody in", async function () {
+test("a missing or empty ADMIN_PASSKEY setting lets nobody in; a short one works", async function () {
   var unset = authModule.createAdminAuth({ cookieSecure: false });
   assert.strictEqual((await attempt(unset, "anything-at-all-123456")).error, 503);
-  var short = authModule.createAdminAuth({ adminPasskey: "short", cookieSecure: false });
-  assert.strictEqual((await attempt(short, "short")).error, 503);
+  var empty = authModule.createAdminAuth({ adminPasskey: "", cookieSecure: false });
+  assert.strictEqual((await attempt(empty, "x")).error, 503);
+  var short = authModule.createAdminAuth({ adminPasskey: "park", cookieSecure: false });
+  assert.strictEqual((await attempt(short, "par")).error, 401);
+  assert.strictEqual((await attempt(short, "park")).error, null);
 });
 
 test("5 tries per visitor, then 429 even for the right passkey", async function () {
@@ -163,7 +166,7 @@ test("cookies are Secure unless turned off, and isSameOrigin checks the origin",
   }, true), false);
 });
 
-test("requireConfiguration names ADMIN_PASSKEY when it is missing or short, and no longer needs Supabase", function () {
+test("requireConfiguration names ADMIN_PASSKEY when it is missing or empty, and no longer needs Supabase", function () {
   var settings = {
     apiKey: "re_test", from: "parks@example.com", reviewEmail: "review@example.com",
     adminPasskey: PASSKEY, publicUrl: "", trustProxy: 0
@@ -173,10 +176,11 @@ test("requireConfiguration names ADMIN_PASSKEY when it is missing or short, and 
     backend.requireConfiguration(Object.assign({}, settings, { adminPasskey: undefined }));
   }, /ADMIN_PASSKEY/);
   assert.throws(function () {
-    backend.requireConfiguration(Object.assign({}, settings, { adminPasskey: "a".repeat(19) }));
-  }, /ADMIN_PASSKEY \(at least 20 characters\)/);
+    backend.requireConfiguration(Object.assign({}, settings, { adminPasskey: "" }));
+  }, /ADMIN_PASSKEY/);
+  // no minimum length
   assert.doesNotThrow(function () {
-    backend.requireConfiguration(Object.assign({}, settings, { adminPasskey: "a".repeat(20) }));
+    backend.requireConfiguration(Object.assign({}, settings, { adminPasskey: "a" }));
   });
 });
 

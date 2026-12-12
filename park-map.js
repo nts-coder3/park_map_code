@@ -21,6 +21,7 @@
     const parkDetailsLocation = document.getElementById("park-details-location");
     const parkDetailsDescription = document.getElementById("park-details-description");
     const parkDetailsAddress = document.getElementById("park-details-address");
+    const parkDetailsDirections = document.getElementById("park-details-directions");
     const parkDetailsAmenities = document.getElementById("park-details-amenities");
     const parkDetailsEvents = document.getElementById("park-details-events");
     const parkDetailsWebsite = document.getElementById("park-details-website");
@@ -2058,12 +2059,15 @@
 
     let parkDetailsOpener;
     let parkDetailsCard = null;
-    function closeParkDetails() {
+    function closeParkDetails(options) {
       if (!parkDetails || parkDetails.hidden) return;
       parkDetails.hidden = true;
       parkDetailsCard = null;
+      // In Explore the pin's popup is hidden behind this panel; close it too, so the
+      // next click on the same pin opens the panel again instead of closing the popup.
+      if (parkMap && appShell && appShell.dataset.mode === "explore") parkMap.closePopup();
       // back to where the visitor was, so the keyboard does not start over
-      if (parkDetailsOpener && document.contains(parkDetailsOpener)) {
+      if (!(options && options.keepFocus) && parkDetailsOpener && document.contains(parkDetailsOpener)) {
         parkDetailsOpener.focus({ preventScroll: true });
       }
       parkDetailsOpener = null;
@@ -2143,6 +2147,14 @@
       parkDetailsLocation.textContent = card.querySelector(".location").textContent.trim();
       parkDetailsDescription.textContent = card.querySelector(".description").textContent.trim();
       parkDetailsAddress.textContent = card.dataset.address || "No address listed.";
+      if (parkDetailsDirections) {
+        const lat = Number(card.dataset.lat);
+        const lng = Number(card.dataset.lng);
+        const hasPoint = Number.isFinite(lat) && Number.isFinite(lng) && (lat !== 0 || lng !== 0);
+        parkDetailsDirections.hidden = !hasPoint;
+        if (hasPoint) parkDetailsDirections.href = "https://www.google.com/maps/dir/?api=1&destination=" + lat + "," + lng;
+        else parkDetailsDirections.removeAttribute("href");
+      }
 
       parkDetailsAmenities.replaceChildren();
       const amenities = Array.from(card.querySelectorAll(".amenity"))
@@ -2687,7 +2699,18 @@
           popupSports.textContent = `Sports facilities: ${sportsFacilities}`;
           popup.append(popupSports);
         }
-        marker.bindPopup(popup);
+        // Park popups carry their own class: in Explore the details panel shows the park,
+        // so the popup bubble is hidden there (CSS) and must not pan the map either.
+        const leafletPopup = L.popup({ className: "park-popup" }).setContent(popup);
+        // read each time the popup opens (pin click, Enter, or a card), not once
+        Object.defineProperty(leafletPopup.options, "autoPan", {
+          get: () => !(appShell && appShell.dataset.mode === "explore" && card)
+        });
+        marker.bindPopup(leafletPopup);
+        marker.on("popupclose", () => {
+          const element = marker.getElement();
+          if (element) element.classList.remove("is-selected");
+        });
         // A click and Enter both open the popup, and the details panel follows the popup:
         // Leaflet sends no click for Enter, so keyboard users got the popup only. When a
         // card already opened this park's details, they stay as they are. In the search view
@@ -2698,6 +2721,7 @@
             highlightSearchResult(park.id, true);
             return;
           }
+          if (marker.getElement()) marker.getElement().classList.add("is-selected");
           if (!parkDetails || (parkDetailsCard === card && !parkDetails.hidden)) return;
           showParkDetails(card, marker.getElement());
         });
@@ -2794,6 +2818,11 @@
 
     function setAppMode(mode, addHistoryEntry) {
       if (!["explore", "parks", "search"].includes(mode) || !appShell) return;
+      if (appShell.dataset.mode !== mode) {
+        // A park opened in one view does not follow the visitor into the next one.
+        closeParkDetails({ keepFocus: true });
+        if (parkMap) parkMap.closePopup();
+      }
       appShell.dataset.mode = mode;
       document.getElementById("explore-view").hidden = mode !== "explore";
       document.getElementById("parks-view").hidden = mode !== "parks";

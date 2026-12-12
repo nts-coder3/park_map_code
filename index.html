@@ -192,14 +192,17 @@
 
       <section class="park-details" id="park-details" aria-labelledby="park-details-title" aria-live="polite" hidden>
         <div class="park-details-heading">
-          <h2 id="park-details-title" tabindex="-1"></h2>
+          <div class="park-details-titles">
+            <p class="park-details-location" id="park-details-location"></p>
+            <h2 id="park-details-title" tabindex="-1"></h2>
+            <p class="park-details-description" id="park-details-description"></p>
+          </div>
           <button class="park-details-close" id="park-details-close" type="button" aria-label="Close park details">×</button>
         </div>
-        <p class="park-details-location" id="park-details-location"></p>
-        <p class="park-details-description" id="park-details-description"></p>
         <div class="park-details-section">
           <h3>Address</h3>
           <p id="park-details-address"></p>
+          <a class="park-details-directions" id="park-details-directions" target="_blank" rel="noopener noreferrer" hidden>Get directions<span class="sr-only"> (opens Google Maps in a new tab)</span></a>
         </div>
         <div class="park-details-section">
           <h3>Amenities</h3>
