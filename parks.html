@@ -6,6 +6,14 @@
   <meta name="theme-color" content="#f4f6ef">
   <meta name="description" content="Browse all parks in our Bay Area collection and discover the amenities each one offers.">
   <title>All Bay Area Parks</title>
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="canonical" href="https://bayareaparks.vercel.app/parks.html">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Bay Area Parks">
+  <meta property="og:title" content="All Bay Area Parks">
+  <meta property="og:description" content="Browse all parks in our Bay Area collection and discover the amenities each one offers.">
+  <meta property="og:url" content="https://bayareaparks.vercel.app/parks.html">
+  <meta name="twitter:card" content="summary">
   <script>window.location.replace("index.html" + window.location.search + "#parks");</script>
   <link rel="stylesheet" href="park-map.css">
   <script src="site-status.js"></script>
@@ -22,7 +30,7 @@
         <a class="nav-link" href="index.html#explore">Explore</a>
         <a class="nav-link active" href="index.html#parks">All Parks</a>
         <a class="nav-link" href="index.html#search">Search</a>
-        <a class="nav-link" href="application.html">Suggest a Park</a>
+        <a class="nav-link needs-applications" href="application.html">Suggest a Park</a>
       </nav>
     </div>
   </header>
@@ -79,11 +87,11 @@
       </label>
       <label class="select-field compact" for="sort-order">
         <select id="sort-order" aria-label="Sort parks">
-          <option value="name-asc">Park Name: A–Z</option>
-          <option value="name-desc">Park Name: Z–A</option>
-          <option value="city-asc">City: A–Z</option>
-          <option value="city-desc">City: Z–A</option>
-          <option value="amenities-desc">Most Amenities</option>
+          <option value="name-asc">Sort by: Park Name (A-Z)</option>
+          <option value="name-desc">Sort by: Park Name (Z-A)</option>
+          <option value="city-asc">Sort by: City (A-Z)</option>
+          <option value="city-desc">Sort by: City (Z-A)</option>
+          <option value="amenities-desc">Sort by: Most amenities</option>
         </select>
       </label>
     </div>

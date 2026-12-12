@@ -1,55 +1,16 @@
 "use strict";
 
+// The administrator signs in with one passkey (ADMIN_PASSKEY). These checks cover the
+// auth module on its own and the sign-in form end to end through the real server.
+
+var test = require("node:test");
 var assert = require("assert");
 var http = require("http");
 var querystring = require("querystring");
 var backend = require("./server");
 var authModule = require("./admin-auth");
 
-var userId = "22222222-2222-4222-8222-222222222222";
-var allowlistEnabled = false;
-var calls = [];
-
-function fakeSupabase(endpoint, options, callback) {
-  calls.push({
-    endpoint: endpoint,
-    key: options.apiKey,
-    accessToken: options.accessToken
-  });
-  if (endpoint === "/auth/v1/token?grant_type=password") {
-    if (options.body.email !== "admin@example.com" || options.body.password !== "valid-password") {
-      callback(null, 400, { error: "invalid_grant" });
-      return;
-    }
-    callback(null, 200, {
-      access_token: "access-token",
-      refresh_token: "refresh-token",
-      user: { id: userId, app_metadata: { role: "admin" } }
-    });
-    return;
-  }
-  if (endpoint === "/auth/v1/token?grant_type=refresh_token") {
-    callback(null, 200, {
-      access_token: "refreshed-access-token",
-      refresh_token: "rotated-refresh-token",
-      user: { id: userId }
-    });
-    return;
-  }
-  if (endpoint === "/auth/v1/user") {
-    if (options.accessToken === "expired-access-token") {
-      callback(null, 401, { message: "expired" });
-      return;
-    }
-    callback(null, 200, { id: userId, app_metadata: { role: "admin" } });
-    return;
-  }
-  if (endpoint === "/rest/v1/admin_users?select=user_id&user_id=eq." + userId) {
-    callback(null, 200, allowlistEnabled ? [{ user_id: userId }] : []);
-    return;
-  }
-  callback(new Error("Unexpected Supabase request: " + endpoint));
-}
+var PASSKEY = "test-passkey-0123456789-abcdef";
 
 function mockResponse() {
   return {
@@ -63,58 +24,42 @@ function mockResponse() {
   };
 }
 
-function requestWithCookie(cookie, method) {
+function requestWithCookie(cookie, method, address) {
   return {
     headers: { cookie: cookie || "" },
     method: method || "GET",
-    socket: { remoteAddress: "127.0.0.1" },
+    socket: { remoteAddress: address || "127.0.0.1" },
     resume: function () { this.resumed = true; }
   };
+}
+
+function findSetCookie(response, name) {
+  var cookies = response.headers["Set-Cookie"];
+  if (!Array.isArray(cookies)) cookies = [cookies || ""];
+  return cookies.find(function (value) { return value.indexOf(name + "=") === 0; }) || "";
 }
 
 function findCookie(response, name) {
   return findSetCookie(response, name).split(";")[0];
 }
 
-function findSetCookie(response, name) {
-  var cookies = response.headers["Set-Cookie"];
-  if (!Array.isArray(cookies)) cookies = [cookies || ""];
-  return cookies.find(function (value) {
-    return value.indexOf(name + "=") === 0;
-  }) || "";
-}
-
-function assertMiddleware(auth, methodName, request, expectedStatus, expectedResult) {
-  return new Promise(function (resolve, reject) {
-    var response = mockResponse();
-    auth[methodName](request, response, function (error, result) {
-      try {
-        assert.ifError(error);
-        expectedResult(result);
-        resolve();
-      } catch (assertionError) {
-        reject(assertionError);
-      }
+// One sign-in attempt through the module: a fresh login form, then the passkey.
+function attempt(auth, passkey, address) {
+  var formResponse = mockResponse();
+  var csrfToken = auth.createLoginCsrf(formResponse);
+  var request = requestWithCookie(findCookie(formResponse, "park_login_csrf"), "POST", address);
+  var response = mockResponse();
+  return new Promise(function (resolve) {
+    auth.login(request, response, { passkey: passkey, csrfToken: csrfToken }, function (error, result) {
+      resolve({ error: error, result: result, response: response });
     });
-    if (expectedStatus !== null) {
-      try {
-        assert.strictEqual(response.statusCode, expectedStatus);
-        resolve();
-      } catch (assertionError) {
-        reject(assertionError);
-      }
-    }
   });
 }
 
 function httpRequest(port, pathname, method, headers, body) {
   return new Promise(function (resolve, reject) {
     var request = http.request({
-      host: "127.0.0.1",
-      port: port,
-      path: pathname,
-      method: method || "GET",
-      headers: headers || {}
+      host: "127.0.0.1", port: port, path: pathname, method: method || "GET", headers: headers || {}
     }, function (response) {
       var content = "";
       response.setEncoding("utf8");
@@ -129,245 +74,164 @@ function httpRequest(port, pathname, method, headers, body) {
 }
 
 function getHttpCookie(response, name) {
-  var cookies = response.headers["set-cookie"] || [];
-  if (!Array.isArray(cookies)) cookies = [cookies];
-  var cookie = cookies.find(function (value) {
-    return value.indexOf(name + "=") === 0;
-  });
+  var cookies = [].concat(response.headers["set-cookie"] || []);
+  var cookie = cookies.find(function (value) { return value.indexOf(name + "=") === 0; });
   return cookie ? cookie.split(";")[0] : "";
 }
 
-var config = {
-  supabaseUrl: "https://example.supabase.co",
-  supabasePublishableKey: "sb_publishable_test",
-  supabaseSecretKey: "sb_secret_test",
-  cookieSecure: false
-};
-var auth = authModule.createAdminAuth(config, fakeSupabase);
-var csrfResponse = mockResponse();
-var loginCsrf = auth.createLoginCsrf(csrfResponse);
-var loginCookie = findCookie(csrfResponse, "park_login_csrf");
-var loginRequest = requestWithCookie(loginCookie, "POST");
-var loginResponse = mockResponse();
-var loggedInCookie = "";
+var config = { adminPasskey: PASSKEY, cookieSecure: false };
 
-assert.strictEqual(auth.isValidLoginCsrf(loginRequest, loginCsrf), true);
-assert.strictEqual(auth.isValidLoginCsrf(loginRequest, "0".repeat(64)), false);
+test("the right passkey creates a session that passes requireAdmin; sign-out ends it", async function () {
+  var auth = authModule.createAdminAuth(config);
+  var noCookie = mockResponse();
+  auth.requireAuth(requestWithCookie("", "GET"), noCookie, function () {
+    assert.fail("Unauthenticated request must not pass requireAuth.");
+  });
+  assert.strictEqual(noCookie.statusCode, 401);
 
-var loginPromise = new Promise(function (resolve, reject) {
-  auth.login(loginRequest, loginResponse, {
-    email: "admin@example.com",
-    password: "valid-password",
-    csrfToken: loginCsrf
-  }, function (error, authenticated) {
-    if (error) {
-      reject(new Error("Expected successful test login, got " + error));
-      return;
-    }
-    resolve(authenticated);
+  var signedIn = await attempt(auth, PASSKEY);
+  assert.strictEqual(signedIn.error, null);
+  var sessionSetCookie = findSetCookie(signedIn.response, "park_admin_session");
+  assert.match(sessionSetCookie, /^park_admin_session=[a-f0-9]{64}; Path=\/admin; Max-Age=28800; SameSite=Strict; HttpOnly$/);
+  var cookie = sessionSetCookie.split(";")[0];
+
+  var passed = null;
+  auth.requireAdmin(requestWithCookie(cookie, "GET"), mockResponse(), function (error, result) {
+    assert.ifError(error);
+    passed = result;
+  });
+  assert.ok(passed, "requireAdmin passes a signed-in session");
+  assert.strictEqual(auth.checkCsrf(passed.session, passed.session.csrfToken), true);
+  assert.strictEqual(auth.checkCsrf(passed.session, "0".repeat(64)), false);
+
+  auth.logout(mockResponse(), passed.session);
+  var afterLogout = mockResponse();
+  auth.requireAuth(requestWithCookie(cookie, "GET"), afterLogout, function () {
+    assert.fail("A logged-out session must not pass requireAuth.");
+  });
+  assert.strictEqual(afterLogout.statusCode, 401);
+});
+
+test("a wrong, empty or overlong passkey is refused; a bad CSRF token too", async function () {
+  var auth = authModule.createAdminAuth(config);
+  assert.strictEqual((await attempt(auth, PASSKEY + "x", "10.0.0.1")).error, 401);
+  assert.strictEqual((await attempt(auth, PASSKEY.slice(0, -1), "10.0.0.2")).error, 401);
+  assert.strictEqual((await attempt(auth, "", "10.0.0.3")).error, 400);
+  assert.strictEqual((await attempt(auth, "a".repeat(1025), "10.0.0.4")).error, 400);
+
+  var formResponse = mockResponse();
+  auth.createLoginCsrf(formResponse);
+  var request = requestWithCookie(findCookie(formResponse, "park_login_csrf"), "POST", "10.0.0.5");
+  assert.strictEqual(auth.isValidLoginCsrf(request, "0".repeat(64)), false);
+  await new Promise(function (resolve) {
+    auth.login(request, mockResponse(), { passkey: PASSKEY, csrfToken: "0".repeat(64) }, function (error) {
+      assert.strictEqual(error, 403);
+      resolve();
+    });
   });
 });
 
-var noCookieResponse = mockResponse();
-auth.requireAuth(requestWithCookie("", "GET"), noCookieResponse, function () {
-  assert.fail("Unauthenticated request must not pass requireAuth.");
+test("a missing or short ADMIN_PASSKEY setting lets nobody in", async function () {
+  var unset = authModule.createAdminAuth({ cookieSecure: false });
+  assert.strictEqual((await attempt(unset, "anything-at-all-123456")).error, 503);
+  var short = authModule.createAdminAuth({ adminPasskey: "short", cookieSecure: false });
+  assert.strictEqual((await attempt(short, "short")).error, 503);
 });
-assert.strictEqual(noCookieResponse.statusCode, 401);
 
-loginPromise.then(function () {
-  loggedInCookie = findCookie(loginResponse, "park_admin_session");
-  assert(loggedInCookie.indexOf("park_admin_session=") === 0);
+test("5 tries per visitor, then 429 even for the right passkey", async function () {
+  var auth = authModule.createAdminAuth(config);
+  for (var i = 0; i < 5; i += 1) {
+    assert.strictEqual((await attempt(auth, "wrong-passkey-wrong-passkey")).error, 401);
+  }
+  assert.strictEqual((await attempt(auth, PASSKEY)).error, 429);
+  assert.strictEqual((await attempt(auth, PASSKEY, "192.0.2.9")).error, null);
+});
 
-  var authenticatedRequest = requestWithCookie(loggedInCookie, "GET");
-  return assertMiddleware(auth, "requireAuth", authenticatedRequest, null, function (result) {
-    assert.strictEqual(result.user.id, userId);
-  }).then(function () {
-    var directSessionId = loggedInCookie.split("=")[1];
-    assert(directSessionId.length === 64);
-    return new Promise(function (resolve, reject) {
-      var response = mockResponse();
-      auth.requireAdmin(authenticatedRequest, response, function (error, result) {
-        if (error) {
-          reject(error);
-          return;
-        }
-        assert.strictEqual(result.user.id, userId);
-        reject(new Error("Allowlist-denied account must not pass requireAdmin."));
-      });
-      setTimeout(function () {
-        try {
-          assert.strictEqual(response.statusCode, 403);
-          resolve();
-        } catch (error) {
-          reject(error);
-        }
-      }, 0);
-    });
-  });
-}).then(function () {
-  allowlistEnabled = true;
-  var authenticatedRequest = requestWithCookie(loggedInCookie, "GET");
-  return new Promise(function (resolve, reject) {
-    var response = mockResponse();
-    auth.requireAdmin(authenticatedRequest, response, function (error, result) {
-      if (error) {
-        reject(error);
-        return;
-      }
-      assert.strictEqual(result.user.id, userId);
-      assert.strictEqual(auth.checkCsrf(result.session, result.session.csrfToken), true);
-      assert.strictEqual(auth.checkCsrf(result.session, "0".repeat(64)), false);
-      result.session.accessToken = "expired-access-token";
-      auth.requireAuth(authenticatedRequest, mockResponse(), function (refreshError, refreshed) {
-        if (refreshError) {
-          reject(refreshError);
-          return;
-        }
-        assert.strictEqual(refreshed.session.accessToken, "refreshed-access-token");
-        assert.strictEqual(refreshed.session.refreshToken, "rotated-refresh-token");
-        var logoutResponse = mockResponse();
-        auth.logout(logoutResponse, refreshed.session);
-        assert(findCookie(logoutResponse, "park_admin_session").indexOf("park_admin_session=") === 0);
-        var afterLogoutResponse = mockResponse();
-        auth.requireAuth(requestWithCookie(loggedInCookie, "GET"), afterLogoutResponse, function () {
-          assert.fail("A logged-out session must not pass requireAuth.");
-        });
-        assert.strictEqual(afterLogoutResponse.statusCode, 401);
-        resolve();
-      });
-    });
-  });
-}).then(function () {
-  assert(calls.some(function (call) {
-    return call.endpoint.indexOf("/rest/v1/admin_users?") === 0
-      && call.key === config.supabaseSecretKey
-      // The secret key is not a JWT: it goes only in the apikey header.
-      && !call.accessToken;
-  }));
-  assert(calls.some(function (call) {
-    return call.endpoint === "/auth/v1/user" && call.key === config.supabasePublishableKey;
-  }));
+test("cookies are Secure unless turned off, and isSameOrigin checks the origin", function () {
+  var secureAuth = authModule.createAdminAuth({ adminPasskey: PASSKEY, cookieSecure: true });
+  var response = mockResponse();
+  secureAuth.createLoginCsrf(response);
+  var csrfCookie = findSetCookie(response, "park_login_csrf");
+  assert(csrfCookie.indexOf("HttpOnly") !== -1);
+  assert(csrfCookie.indexOf("SameSite=Strict") !== -1);
+  assert(csrfCookie.indexOf("Secure") !== -1);
   assert.strictEqual(authModule.isSameOrigin({
     headers: { origin: "https://parks.example.com", host: "parks.example.com" }
   }, true), true);
   assert.strictEqual(authModule.isSameOrigin({
     headers: { origin: "https://evil.example", host: "parks.example.com" }
   }, true), false);
-  var secureCookieResponse = mockResponse();
-  var secureAuth = authModule.createAdminAuth({
-    supabaseUrl: config.supabaseUrl,
-    supabasePublishableKey: config.supabasePublishableKey,
-    supabaseSecretKey: config.supabaseSecretKey,
-    cookieSecure: true
-  }, fakeSupabase);
-  secureAuth.createLoginCsrf(secureCookieResponse);
-  var secureCsrfCookie = findSetCookie(secureCookieResponse, "park_login_csrf");
-  assert(secureCsrfCookie.indexOf("HttpOnly") !== -1);
-  assert(secureCsrfCookie.indexOf("SameSite=Strict") !== -1);
-  assert(secureCsrfCookie.indexOf("Secure") !== -1);
+});
 
-  var rateLimitAuth = authModule.createAdminAuth(config, fakeSupabase);
-  var rateLimitCsrfResponse = mockResponse();
-  var rateLimitCsrf = rateLimitAuth.createLoginCsrf(rateLimitCsrfResponse);
-  var rateLimitRequest = requestWithCookie(findCookie(rateLimitCsrfResponse, "park_login_csrf"), "POST");
-  var rateLimitChain = Promise.resolve();
-  for (var attempt = 0; attempt < 6; attempt += 1) {
-    (function (attemptNumber) {
-      rateLimitChain = rateLimitChain.then(function () {
-        return new Promise(function (resolve) {
-          rateLimitAuth.login(rateLimitRequest, mockResponse(), {
-            email: "wrong@example.com",
-            password: "wrong-password",
-            csrfToken: rateLimitCsrf
-          }, function (error) {
-            assert.strictEqual(error, attemptNumber < 5 ? 401 : 429);
-            resolve();
-          });
-        });
-      });
-    }(attempt));
+test("requireConfiguration names ADMIN_PASSKEY when it is missing or short, and no longer needs Supabase", function () {
+  var settings = {
+    apiKey: "re_test", from: "parks@example.com", reviewEmail: "review@example.com",
+    adminPasskey: PASSKEY, publicUrl: "", trustProxy: 0
+  };
+  assert.doesNotThrow(function () { backend.requireConfiguration(settings); });
+  assert.throws(function () {
+    backend.requireConfiguration(Object.assign({}, settings, { adminPasskey: undefined }));
+  }, /ADMIN_PASSKEY/);
+  assert.throws(function () {
+    backend.requireConfiguration(Object.assign({}, settings, { adminPasskey: "a".repeat(19) }));
+  }, /ADMIN_PASSKEY \(at least 20 characters\)/);
+  assert.doesNotThrow(function () {
+    backend.requireConfiguration(Object.assign({}, settings, { adminPasskey: "a".repeat(20) }));
+  });
+});
+
+test("the sign-in form end to end: one passkey field, wrong refused, right signs in, sign-out works", async function (t) {
+  var server = backend.createServer({ config: config, readApplications: function () { return []; } });
+  await new Promise(function (resolve) { server.listen(0, "127.0.0.1", resolve); });
+  t.after(function () { server.close(); });
+  var port = server.address().port;
+  var origin = "http://127.0.0.1:" + port;
+
+  async function postLogin(passkey) {
+    var page = await httpRequest(port, "/admin/login");
+    var csrf = /name="csrfToken" value="([a-f0-9]{64})"/.exec(page.body)[1];
+    var form = querystring.stringify({ passkey: passkey, csrfToken: csrf });
+    return httpRequest(port, "/admin/login", "POST", {
+      Origin: origin,
+      Cookie: getHttpCookie(page, "park_login_csrf"),
+      "Content-Type": "application/x-www-form-urlencoded",
+      "Content-Length": Buffer.byteLength(form)
+    }, form);
   }
 
-  return rateLimitChain;
-}).then(function () {
-  var server = backend.createServer({
-    config: config,
-    supabaseRequest: fakeSupabase,
-    readApplications: function () { return []; }
-  });
-  server.listen(0, "127.0.0.1", function () {
-    var port = server.address().port;
-    var origin = "http://127.0.0.1:" + port;
-    allowlistEnabled = false;
-    httpRequest(port, "/admin/login").then(function (loginPage) {
-      assert.strictEqual(loginPage.statusCode, 200);
-      assert(String(loginPage.headers["content-type"]).indexOf("text/html") === 0);
-      assert(loginPage.body.includes('action="/admin/login"'));
-      var csrfMatch = /name="csrfToken" value="([a-f0-9]{64})"/.exec(loginPage.body);
-      assert(csrfMatch);
-      var csrfCookie = getHttpCookie(loginPage, "park_login_csrf");
-      assert(csrfCookie);
-      return httpRequest(port, "/admin", "GET", {});
-    }).then(function (unauthenticatedPage) {
-      assert.strictEqual(unauthenticatedPage.statusCode, 401);
-      return httpRequest(port, "/admin/applications/0123456789abcdef0123456789abcdef/decision",
-        "POST", { "Content-Type": "text/plain" }, "decision=approved");
-    }).then(function (unauthenticatedDecision) {
-      assert.strictEqual(unauthenticatedDecision.statusCode, 401);
-      return httpRequest(port, "/admin/register", "GET", {});
-    }).then(function (registrationPage) {
-      assert.strictEqual(registrationPage.statusCode, 404);
-      return httpRequest(port, "/admin/login");
-    }).then(function (loginPage) {
-      var csrfMatch = /name="csrfToken" value="([a-f0-9]{64})"/.exec(loginPage.body);
-      var csrfCookie = getHttpCookie(loginPage, "park_login_csrf");
-      var form = querystring.stringify({
-        email: "admin@example.com",
-        password: "valid-password",
-        csrfToken: csrfMatch[1]
-      });
-      return httpRequest(port, "/admin/login", "POST", {
-        Origin: origin,
-        Cookie: csrfCookie,
-        "Content-Type": "application/x-www-form-urlencoded",
-        "Content-Length": Buffer.byteLength(form)
-      }, form);
-    }).then(function (loginResponse) {
-      assert.strictEqual(loginResponse.statusCode, 303);
-      var sessionCookie = getHttpCookie(loginResponse, "park_admin_session");
-      assert(sessionCookie);
-      return httpRequest(port, "/admin", "GET", { Cookie: sessionCookie }).then(function (deniedPage) {
-        assert.strictEqual(deniedPage.statusCode, 403);
-        allowlistEnabled = true;
-        return httpRequest(port, "/admin", "GET", { Cookie: sessionCookie }).then(function (adminPage) {
-          assert.strictEqual(adminPage.statusCode, 200);
-          assert(adminPage.body.includes('action="/admin/logout"'));
-          var csrfMatch = /name="csrfToken" value="([a-f0-9]{64})"/.exec(adminPage.body);
-          assert(csrfMatch);
-          var logoutForm = querystring.stringify({ csrfToken: csrfMatch[1] });
-          return httpRequest(port, "/admin/logout", "POST", {
-            Origin: origin,
-            Cookie: sessionCookie,
-            "Content-Type": "application/x-www-form-urlencoded",
-            "Content-Length": Buffer.byteLength(logoutForm)
-          }, logoutForm).then(function (logoutResponse) {
-            assert.strictEqual(logoutResponse.statusCode, 303);
-            return httpRequest(port, "/admin", "GET", { Cookie: sessionCookie });
-          }).then(function (afterLogout) {
-            assert.strictEqual(afterLogout.statusCode, 401);
-          });
-        });
-      });
-    }).then(function () {
-      console.log("Administrator authentication checks passed.");
-      server.close();
-    }).catch(function (error) {
-      console.error(error);
-      server.close();
-      process.exitCode = 1;
-    });
-  });
-}).catch(function (error) {
-  console.error(error);
-  process.exitCode = 1;
+  var loginPage = await httpRequest(port, "/admin/login");
+  assert.strictEqual(loginPage.statusCode, 200);
+  assert.match(loginPage.body, /<label for="passkey">Passkey<\/label><input id="passkey" name="passkey" type="password" autocomplete="current-password"/);
+  assert.doesNotMatch(loginPage.body, /name="email"|name="password"/);
+  assert(!loginPage.body.includes(PASSKEY), "the passkey never appears in a page");
+
+  assert.strictEqual((await httpRequest(port, "/admin")).statusCode, 401);
+  assert.strictEqual((await httpRequest(port, "/admin/applications/0123456789abcdef0123456789abcdef/decision",
+    "POST", { "Content-Type": "text/plain" }, "decision=approved")).statusCode, 401);
+  assert.strictEqual((await httpRequest(port, "/admin/register")).statusCode, 404);
+
+  var wrong = await postLogin("not-the-passkey-at-all");
+  assert.strictEqual(wrong.statusCode, 401);
+  assert.match(wrong.body, /The passkey was not accepted\./);
+  assert(!getHttpCookie(wrong, "park_admin_session"));
+
+  var right = await postLogin(PASSKEY);
+  assert.strictEqual(right.statusCode, 303);
+  assert.strictEqual(right.headers.location, "/admin");
+  var sessionCookie = getHttpCookie(right, "park_admin_session");
+  assert(sessionCookie);
+
+  var adminPage = await httpRequest(port, "/admin", "GET", { Cookie: sessionCookie });
+  assert.strictEqual(adminPage.statusCode, 200);
+  assert(adminPage.body.includes('action="/admin/logout"'));
+  var csrf = /name="csrfToken" value="([a-f0-9]{64})"/.exec(adminPage.body)[1];
+  var logoutForm = querystring.stringify({ csrfToken: csrf });
+  var logout = await httpRequest(port, "/admin/logout", "POST", {
+    Origin: origin,
+    Cookie: sessionCookie,
+    "Content-Type": "application/x-www-form-urlencoded",
+    "Content-Length": Buffer.byteLength(logoutForm)
+  }, logoutForm);
+  assert.strictEqual(logout.statusCode, 303);
+  assert.strictEqual((await httpRequest(port, "/admin", "GET", { Cookie: sessionCookie })).statusCode, 401);
 });

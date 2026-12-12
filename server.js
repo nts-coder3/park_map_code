@@ -91,33 +91,21 @@ var config = {
   // How many proxies (the host's load balancer, a CDN) sit in front of this server.
   // 0 = none: visitors are told apart by the connection's own address.
   trustProxy: process.env.TRUST_PROXY ? Number(process.env.TRUST_PROXY) : 0,
-  supabaseUrl: (process.env.SUPABASE_URL || "").replace(/\/+$/, ""),
-  // Supabase API keys (Project Settings -> API Keys). The publishable key
-  // (sb_publishable_...) is safe in a browser; the secret key (sb_secret_...) bypasses
-  // Row Level Security, so it stays on this server only.
-  supabasePublishableKey: process.env.SUPABASE_PUBLISHABLE_KEY,
-  supabaseSecretKey: process.env.SUPABASE_SECRET_KEY,
+  // The one passkey that signs the administrator in at /admin/login (at least 20
+  // characters). It is a setting only: never logged, never written into a page.
+  adminPasskey: process.env.ADMIN_PASSKEY,
   cookieSecure: process.env.PARK_COOKIE_SECURE !== "false"
 };
 
 function requireConfiguration(settings) {
   settings = settings || config;
   var missing = [];
-  var supabaseUrl;
-  try {
-    supabaseUrl = new URL(settings.supabaseUrl || "");
-  } catch (error) {
-    supabaseUrl = {};
-  }
   if (!settings.apiKey) missing.push("RESEND_API_KEY");
   if (!settings.from || !EMAIL_PATTERN.test(settings.from)) missing.push("RESEND_FROM_EMAIL");
   if (!settings.reviewEmail || !EMAIL_PATTERN.test(settings.reviewEmail)) missing.push("PARK_REVIEW_EMAIL");
-  if (supabaseUrl.protocol !== "https:" || !supabaseUrl.hostname || supabaseUrl.username || supabaseUrl.password
-    || supabaseUrl.search || supabaseUrl.hash || (supabaseUrl.pathname && supabaseUrl.pathname !== "/")) {
-    missing.push("SUPABASE_URL (HTTPS project URL)");
+  if (typeof settings.adminPasskey !== "string" || settings.adminPasskey.length < authModule.MIN_PASSKEY_LENGTH) {
+    missing.push("ADMIN_PASSKEY (at least " + authModule.MIN_PASSKEY_LENGTH + " characters)");
   }
-  if (!settings.supabasePublishableKey) missing.push("SUPABASE_PUBLISHABLE_KEY");
-  if (!settings.supabaseSecretKey) missing.push("SUPABASE_SECRET_KEY");
   if (typeof process.env.PARK_COOKIE_SECURE !== "undefined"
     && process.env.PARK_COOKIE_SECURE !== "true" && process.env.PARK_COOKIE_SECURE !== "false") {
     missing.push("PARK_COOKIE_SECURE (true or false)");
@@ -693,8 +681,7 @@ function renderAdminLogin(csrfToken, message) {
     + (message ? '<p class="error" role="alert">' + escapeHtml(message) + "</p>" : "")
     + '<form method="post" action="/admin/login">'
     + '<input type="hidden" name="csrfToken" value="' + escapeHtml(csrfToken) + '">'
-    + '<label for="email">Email</label><input id="email" name="email" type="email" autocomplete="username" maxlength="254" required>'
-    + '<label for="password">Password</label><input id="password" name="password" type="password" autocomplete="current-password" required>'
+    + '<label for="passkey">Passkey</label><input id="passkey" name="passkey" type="password" autocomplete="current-password" maxlength="1024" required>'
     + '<button type="submit">Sign in</button></form></main></body></html>';
 }
 
@@ -1055,9 +1042,9 @@ function createServer(options) {
   app.acceptedLimiter = createRateLimiter(SUBMISSION_LIMIT, SUBMISSION_WINDOW_MS);
   app.refusedLimiter = createRateLimiter(REFUSED_LIMIT, SUBMISSION_WINDOW_MS);
   app.publicOrigin = originOf(app.publicUrl);
-  // Supabase Auth signs administrators in; its own limiter counts sign-in attempts per
-  // visitor (the proxy-aware address, like the submission limits).
-  var auth = authModule.createAdminAuth(app, options.supabaseRequest, function (request) {
+  // The administrator signs in with ADMIN_PASSKEY; the limiter counts sign-in attempts
+  // per visitor (the proxy-aware address, like the submission limits).
+  var auth = authModule.createAdminAuth(app, function (request) {
     return visitorAddress(request, app);
   });
 
@@ -1113,8 +1100,8 @@ function createServer(options) {
         auth.login(request, response, credentials, function (loginError) {
           if (loginError) {
             var messages = {
-              400: "Enter a valid email address and password.",
-              401: "The email or password was not accepted.",
+              400: "Enter the passkey.",
+              401: "The passkey was not accepted.",
               403: "Your sign-in form expired. Please try again.",
               429: "Too many sign-in attempts. Please wait and try again."
             };

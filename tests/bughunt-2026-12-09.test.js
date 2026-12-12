@@ -248,9 +248,7 @@ test("26 Nov REVIEW_EMAIL: the server will not start without a review inbox, and
     apiKey: "re_test",
     from: "parks@example.com",
     reviewEmail: "review@example.com",
-    supabaseUrl: "https://project.supabase.example",
-    supabasePublishableKey: "sb_publishable_test",
-    supabaseSecretKey: "sb_secret_test",
+    adminPasskey: "test-passkey-0123456789",
     publicUrl: "",
     trustProxy: 0
   };
@@ -263,21 +261,21 @@ test("26 Nov REVIEW_EMAIL: the server will not start without a review inbox, and
 
 // ---------------------------------------------------------------- /admin lockout (26 Nov)
 
-test("26 Nov /admin lockout (now Supabase sign-in): 5 tries, then 429 for that visitor only", async function (t) {
+test("26 Nov /admin lockout (now ADMIN_PASSKEY sign-in): 5 tries, then 429 for that visitor only", async function (t) {
   var h = await harness(t, { config: { trustProxy: 1 } });
-  function as(visitor, password) {
-    return h.login(h.adminEmail, password, { "X-Forwarded-For": visitor });
+  function as(visitor, passkey) {
+    return h.login(passkey, { "X-Forwarded-For": visitor });
   }
   for (var i = 0; i < 5; i += 1) {
-    assert.equal((await as("203.0.113.7", "wrong-password")).status, 401, "wrong password " + (i + 1));
+    assert.equal((await as("203.0.113.7", "wrong-passkey-wrong-passkey")).status, 401, "wrong passkey " + (i + 1));
   }
-  // the right password waits too, or the limit would not slow down guessing
-  assert.equal((await as("203.0.113.7", h.adminPassword)).status, 429);
+  // the right passkey waits too, or the limit would not slow down guessing
+  assert.equal((await as("203.0.113.7", h.adminPasskey)).status, 429);
   // another visitor (the proxy-aware address) is not locked out
-  assert.equal((await as("198.51.100.2", h.adminPassword)).status, 303);
+  assert.equal((await as("198.51.100.2", h.adminPasskey)).status, 303);
 });
 
-test("26 Nov /admin lockout: the sign-in prompt itself (no password sent) is not counted", async function (t) {
+test("26 Nov /admin lockout: the sign-in prompt itself (no passkey sent) is not counted", async function (t) {
   var h = await harness(t);
   for (var i = 0; i < 15; i += 1) {
     assert.equal((await h.request("GET", "/admin")).status, 401);

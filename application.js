@@ -95,7 +95,7 @@
       renderChosenImages();
     });
 
-    applicationForm.addEventListener("submit", (event) => {
+    applicationForm.addEventListener("submit", async (event) => {
       event.preventDefault();
 
       const hasAddress = addressInput.value.trim().length > 0;
@@ -146,51 +146,58 @@
       formMessage.hidden = true;
       formMessage.classList.remove("form-message--error");
 
-      Promise.all(selectedImages.map((image) => new Promise((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onload = () => resolve({
-          name: image.name,
-          type: image.type,
-          data: String(reader.result).split(",")[1]
+      try {
+        const images = await Promise.all(selectedImages.map((image) => new Promise((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve({
+            name: image.name,
+            type: image.type,
+            data: String(reader.result).split(",")[1]
+          });
+          reader.onerror = () => reject(new FormError(`Could not read ${image.name}.`));
+          reader.readAsDataURL(image);
+        })));
+        const response = await fetch("/api/applications", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            email: document.getElementById("email").value.trim(),
+            parkName: document.getElementById("park-name").value.trim(),
+            address: addressInput.value.trim(),
+            latitude: coordinateValue(latitudeInput),
+            longitude: coordinateValue(longitudeInput),
+            amenities: Array.from(applicationForm.querySelectorAll('input[name="amenities"]:checked'))
+              .map((amenity) => amenity.value),
+            otherAmenity: otherAmenityToggle.checked ? otherAmenityInput.value.trim() : "",
+            otherAmenitySelected: otherAmenityToggle.checked,
+            images
+          })
         });
-        reader.onerror = () => reject(new Error("Could not read " + image.name + "."));
-        reader.readAsDataURL(image);
-      }))).then((images) => fetch("/api/applications", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          email: document.getElementById("email").value.trim(),
-          parkName: document.getElementById("park-name").value.trim(),
-          address: addressInput.value.trim(),
-          latitude: latitudeInput.value.trim(),
-          longitude: longitudeInput.value.trim(),
-          amenities: Array.from(applicationForm.querySelectorAll('input[name="amenities"]:checked'))
-            .map((amenity) => amenity.value),
-          otherAmenity: otherAmenityToggle.checked ? otherAmenityInput.value.trim() : "",
-          otherAmenitySelected: otherAmenityToggle.checked,
-          images
-        })
-      }).then((response) => response.json().then((result) => {
+        let result = null;
+        try {
+          result = await response.json();
+        } catch (parseError) {
+          result = null; // not JSON: for example the host's error page
+        }
         if (!response.ok) {
           throw new FormError((result && result.error) || FALLBACK_ERROR);
         }
         if (!result || !result.id) {
           throw new FormError(FALLBACK_ERROR);
         }
-        return result;
-      }))).then(() => {
+
         formMessage.textContent = "Application submitted for review. We’ll email you when a decision is made.";
         formMessage.hidden = false;
         applicationForm.reset();
         renderChosenImages();
         otherAmenityField.hidden = true;
         otherAmenityInput.required = false;
-      }).catch((error) => {
-        formMessage.textContent = error.message || "The application could not be submitted. Please try again.";
+      } catch (error) {
+        formMessage.textContent = error instanceof FormError ? error.message : FALLBACK_ERROR;
         formMessage.classList.add("form-message--error");
         formMessage.hidden = false;
-      }).then(() => {
+      } finally {
         submitButton.disabled = false;
         submitButton.textContent = "Submit application";
-      });
+      }
     });

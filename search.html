@@ -6,6 +6,14 @@
   <meta name="theme-color" content="#f4f6ef">
   <meta name="description" content="Find parks by name, location, or the amenities you're looking for.">
   <title>Search Bay Area Parks</title>
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="canonical" href="https://bayareaparks.vercel.app/search.html">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Bay Area Parks">
+  <meta property="og:title" content="Search Bay Area Parks">
+  <meta property="og:description" content="Find parks by name, location, or the amenities you're looking for.">
+  <meta property="og:url" content="https://bayareaparks.vercel.app/search.html">
+  <meta name="twitter:card" content="summary">
   <script>window.location.replace("index.html" + window.location.search + "#search");</script>
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet.markercluster/1.5.3/MarkerCluster.css" integrity="sha512-mQ77VzAakzdpWdgfL/lM1ksNy89uFgibRQANsNneSTMD/bj0Y/8+94XMwYhnbzx8eki2hrbPpDm0vD0CiT2lcg==" crossorigin="">
@@ -25,7 +33,7 @@
         <a class="nav-link" href="index.html#explore">Explore</a>
         <a class="nav-link" href="index.html#parks">All Parks</a>
         <a class="nav-link active" href="index.html#search">Search</a>
-        <a class="nav-link" href="application.html">Suggest a Park</a>
+        <a class="nav-link needs-applications" href="application.html">Suggest a Park</a>
       </nav>
     </div>
   </header>
@@ -73,16 +81,28 @@
           <h2>Filter by Amenities</h2>
           <button class="clear-button" id="clear-search-filters" type="button">Clear all</button>
         </div>
-        <div class="checkbox-list" id="amenity-filters" aria-label="Available amenities"></div>
+        <div class="checkbox-list" id="amenity-filters" aria-label="Available amenities">
+          <label><input type="checkbox" data-match="playground"> Playground</label>
+          <label><input type="checkbox" data-match="picnic"> Picnic Areas</label>
+          <label><input type="checkbox" data-match="field"> Sports Fields</label>
+          <label><input type="checkbox" data-match="basketball"> Basketball</label>
+          <label><input type="checkbox" data-match="tennis"> Tennis</label>
+          <label><input type="checkbox" data-match="dog park"> Dog Parks</label>
+          <label><input type="checkbox" data-match="parking"> Parking</label>
+          <label><input type="checkbox" data-match="drinking fountain"> Drinking Fountains</label>
+        </div>
         <div class="city-block">
           <h3>Filter by City</h3>
-          <div class="city-filter-list" id="city-filters" aria-label="Available cities"></div>
+          <div class="city-filter-list" id="city-filters" aria-label="Available cities">
+            <label><input type="checkbox"> San Jose</label>
+            <label><input type="checkbox"> Santa Clara</label>
+          </div>
         </div>
       </aside>
 
       <section class="results-panel" aria-live="polite">
         <div class="panel-header-row panel-header-row--flattened">
-          <strong id="park-count">Loading parks...</strong>
+          <strong id="park-count"></strong>
         </div>
         <noscript><p class="noscript-note">The search and the map need JavaScript. Turn it on in your browser to use them.</p></noscript>
         <ul id="park-results" class="search-result-list"></ul>

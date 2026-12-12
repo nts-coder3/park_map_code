@@ -35,17 +35,18 @@
           <button class="nav-link" type="button" data-mode="parks" aria-pressed="false">All Parks</button>
           <button class="nav-link" type="button" data-mode="search" aria-pressed="false">Search</button>
         </div>
-        <a class="nav-link" href="application.html">Suggest a Park</a>
+        <a class="nav-link needs-applications" href="application.html">Suggest a Park</a>
       </nav>
     </div>
   </header>
 
-  <main class="map-shell" id="app-shell" data-mode="explore">
+  <main class="map-shell" id="main" data-mode="explore">
     <aside class="sidebar mode-view" id="explore-view" aria-label="Explore Bay Area parks">
       <div class="sidebar-heading">
         <h1>Explore Bay Area Parks</h1>
         <p>Discover parks, amenities, and green spaces across the Bay Area.</p>
       </div>
+      <noscript><p class="noscript-note">The park list and the map need JavaScript. Turn it on in your browser to see them.</p></noscript>
       <p class="cluster-note">
         <strong>Map clusters:</strong> numbered circles group nearby parks. Click a cluster to zoom in and show the individual park markers.
       </p>
@@ -118,11 +119,11 @@
         </label>
         <label class="select-field compact" for="sort-order">
           <select id="sort-order" aria-label="Sort parks">
-            <option value="name-asc">Park Name: A–Z</option>
-            <option value="name-desc">Park Name: Z–A</option>
-            <option value="city-asc">City: A–Z</option>
-            <option value="city-desc">City: Z–A</option>
-            <option value="amenities-desc">Most Amenities</option>
+            <option value="name-asc">Sort by: Park Name (A-Z)</option>
+            <option value="name-desc">Sort by: Park Name (Z-A)</option>
+            <option value="city-asc">Sort by: City (A-Z)</option>
+            <option value="city-desc">Sort by: City (Z-A)</option>
+            <option value="amenities-desc">Sort by: Most amenities</option>
           </select>
         </label>
       </div>
@@ -133,7 +134,7 @@
       <div class="park-grid all-parks-grid" id="directory-grid" aria-live="polite"></div>
       <div class="empty-state" id="directory-empty-state" role="status">
         <strong>No parks found</strong>
-        The park list could not be loaded.
+        Try another park name, city, or amenity.
       </div>
     </section>
 
@@ -187,7 +188,8 @@
 
     <section class="map-panel" id="shared-map" aria-label="Map of Bay Area parks">
       <div id="map-status" class="map-status" role="status" hidden></div>
-      <div id="park-map" aria-label="Interactive map showing park locations"></div>
+      <div id="park-map" role="group" aria-label="Interactive map showing park locations"></div>
+
       <section class="park-details" id="park-details" aria-labelledby="park-details-title" aria-live="polite" hidden>
         <div class="park-details-heading">
           <h2 id="park-details-title" tabindex="-1"></h2>

@@ -23,7 +23,7 @@ Use Node.js 18 or newer.
    Copy-Item .env.example .env
    ```
 
-   Add your Resend and Supabase settings to `.env`. The server reads it automatically when it starts. Keep `.env` private; it is excluded from Git.
+   Add your Resend settings and an admin passkey to `.env`. The server reads it automatically when it starts. Keep `.env` private; it is excluded from Git.
 
    ```dotenv
    RESEND_API_KEY=your_resend_api_key
@@ -31,9 +31,7 @@ Use Node.js 18 or newer.
    PARK_REVIEW_EMAIL=review-inbox@example.com
    PARK_PUBLIC_URL=
    TRUST_PROXY=0
-   SUPABASE_URL=https://your-project-ref.supabase.co
-   SUPABASE_PUBLISHABLE_KEY=sb_publishable_...
-   SUPABASE_SECRET_KEY=sb_secret_...
+   ADMIN_PASSKEY=replace_with_a_long_random_passkey_at_least_20_chars
    PARK_COOKIE_SECURE=false
    ```
 
@@ -43,12 +41,11 @@ Use Node.js 18 or newer.
 
    `PARK_REVIEW_EMAIL` is the inbox that receives new suggestions. It is required: the server does not start without it.
 
-   `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY` and `SUPABASE_SECRET_KEY` sign administrators in through Supabase Auth (see "Supabase setup" below). Never put the secret key in browser code or commit it.
+   `ADMIN_PASSKEY` is the one passkey that signs the administrator in at `/admin/login`. It is required and must be at least 20 characters; the server does not start without it. Make it long and random, for example from PowerShell: `[Convert]::ToBase64String([Security.Cryptography.RandomNumberGenerator]::GetBytes(30))`. Set it on the host (on Render: Environment), never in the code, and share it only with the people who review applications. To lock everyone out, change it and restart the server.
 
    `PARK_COOKIE_SECURE=false` lets the admin sign-in cookie work on `http://127.0.0.1` while developing. Leave it out (or set `true`) on the public HTTPS site.
 
    `HOST` and `PORT` (optional) say where the server listens. The defaults, `127.0.0.1` and `8080`, keep it on this computer. On a host that puts its own proxy in front of the server, set `HOST=0.0.0.0`, and `PORT` if the host does not set it.
-   Do the Supabase setup below and create your first administrator before starting the server.
 3. Start the server:
 
    ```powershell
@@ -56,30 +53,17 @@ Use Node.js 18 or newer.
    ```
 
 4. Open `http://127.0.0.1:8080` to use the park map and application form.
-5. Open `http://127.0.0.1:8080/admin/login` and sign in with an administrator's Supabase email and password.
+5. Open `http://127.0.0.1:8080/admin/login` and enter the passkey (`ADMIN_PASSKEY`).
 
-No email address, password or key is stored in the code or the public HTML. The server refuses to start if its required email or Supabase settings are missing.
+No email address, passkey or key is stored in the code or the public HTML. The server refuses to start if its required email settings or `ADMIN_PASSKEY` are missing.
 
-`/admin` lists 20 applications per page, newest first. Only signed-in Supabase users on the `admin_users` allowlist can open it. After 5 sign-in attempts from one visitor within 15 minutes, `/admin/login` refuses that visitor until the 15 minutes are over.
+`/admin` lists 20 applications per page, newest first. Only a visitor who signed in with the passkey can open it; the sign-in lasts 8 hours or until **Sign out**. After 5 sign-in attempts from one visitor within 15 minutes, `/admin/login` answers that visitor with "Too many sign-in attempts" (HTTP 429), even for the right passkey, until the 15 minutes are over. Other visitors can still sign in.
 
-Run the checks with `node --test`. It runs `server.test.js`, `admin-auth.test.js` and everything in `tests\`; none of them sends email, calls Supabase or touches `data\`.
+Run the checks with `node --test`. It runs `server.test.js`, `admin-auth.test.js` and everything in `tests\`; none of them sends email or touches `data\`.
 
-### Supabase setup and first administrator
+### Supabase (not used for now)
 
-1. In Supabase, disable public sign-ups in the Authentication settings. Create administrator accounts yourself from **Authentication -> Users -> Add user**; do not expose a public registration route.
-2. Apply [`supabase/migrations/20261211000000_admin_auth_and_park_rls.sql`](./supabase/migrations/20261211000000_admin_auth_and_park_rls.sql) to the intended Supabase project using its SQL Editor or your reviewed migration workflow. The application does not run migrations automatically.
-3. In **Authentication -> Users**, copy the UUID of the account you intend to trust. Do not use the email address as the identifier.
-4. In that same project's SQL Editor, bootstrap the first allowlist entry by replacing the UUID below with the verified Auth user UUID:
-
-   ```sql
-   insert into public.admin_users (user_id)
-   values ('00000000-0000-4000-8000-000000000000');
-   ```
-
-   Run this only as a trusted Supabase project owner after checking the UUID. Future allowlist additions and removals are restricted by RLS to existing administrators. Never insert an unknown user's UUID.
-5. In **Project Settings -> API Keys**, copy the publishable key (`sb_publishable_...`) and create a secret key (`sb_secret_...`). Set them, with the project URL, in the server's private environment as `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY` and `SUPABASE_SECRET_KEY`. The secret key is server-only and bypasses RLS; keep it secret. The server uses it only to check the UUID allowlist, and sends it only in the `apikey` header. Browser code uses no secret key. The legacy anon and service-role keys are not used.
-
-The migration enables RLS on `admin_users` and `parks`. Public/anonymous clients can select only published park rows and receive no write grants. Authenticated non-admin users cannot insert, update, or delete parks. Administrators can manage parks and the allowlist through the policies. Existing map content remains local until park records are added to Supabase.
+The server does not use Supabase: the administrator signs in with `ADMIN_PASSKEY`, and the parks shown on the map are in the site's own files. The migration [`supabase/migrations/20261211000000_admin_auth_and_park_rls.sql`](./supabase/migrations/20261211000000_admin_auth_and_park_rls.sql) is kept for later: it creates a `parks` table (with Row Level Security) for when park records move to a database, plus the `admin_users` table of the earlier Supabase sign-in, which is no longer used. Nothing needs to be set up in Supabase to run the site today.
 
 
 ### Deployment and data

@@ -361,7 +361,6 @@ body.is-sidebar-resizing {
   transition: border-color 0.2s ease, transform 0.2s ease, box-shadow 0.2s ease;
 }
 .park-card[hidden] { display: none; }
-.park-card[hidden] { display: none; }
 .park-card:hover { transform: translateY(-1px); }
 .park-card:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }
 .park-card.is-selected,
@@ -906,6 +905,7 @@ body.is-sidebar-resizing {
   justify-content: space-between;
   gap: 16px;
   padding: 12px 10px;
+  border: 1px solid var(--color-border);
   border-radius: 12px;
   background: rgba(255,255,255,0.8);
   color: var(--color-text);
@@ -917,11 +917,6 @@ body.is-sidebar-resizing {
   border-color: #9fc2a4;
   background: #f0f8ee;
   box-shadow: var(--shadow-card);
-}
-.search-result:focus-visible,
-.load-more-button:focus-visible {
-  outline: 3px solid rgba(26, 98, 72, 0.18);
-  outline-offset: 2px;
 }
 .search-result strong {
   min-width: 0;
@@ -1093,8 +1088,6 @@ input:focus-visible, select:focus-visible {
   .all-parks-grid { grid-template-columns: 1fr; }
   .scenic-banner { flex-direction: column; align-items: stretch; }
   .hero-art { width: 100%; }
-  .application-card { padding: 20px 18px 18px; }
-  .amenities-options { grid-template-columns: 1fr; }
 }
 
 .mode-switch {
@@ -1114,30 +1107,30 @@ input:focus-visible, select:focus-visible {
 .sidebar-resizer[hidden] {
   display: none !important;
 }
-#app-shell[data-mode="parks"],
-#app-shell[data-mode="search"] {
+.map-shell[data-mode="parks"],
+.map-shell[data-mode="search"] {
   height: auto;
   min-height: calc(100vh - var(--header-height));
   padding-top: 1px;
   padding-bottom: 32px;
 }
-#app-shell[data-mode="parks"] { display: block; }
-#app-shell[data-mode="search"] {
+.map-shell[data-mode="parks"] { display: block; }
+.map-shell[data-mode="search"] {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   grid-template-areas: "search" "map";
 }
-#app-shell[data-mode="parks"] #parks-view,
-#app-shell[data-mode="search"] #search-view {
+.map-shell[data-mode="parks"] #parks-view,
+.map-shell[data-mode="search"] #search-view {
   max-width: 1180px;
   margin: 0 auto;
 }
-#app-shell[data-mode="search"] #search-view { grid-area: search; }
-#app-shell[data-mode="search"] #shared-map { grid-area: map; }
-#app-shell[data-mode="search"] .search-layout {
+.map-shell[data-mode="search"] #search-view { grid-area: search; }
+.map-shell[data-mode="search"] #shared-map { grid-area: map; }
+.map-shell[data-mode="search"] .search-layout {
   grid-template-columns: 260px minmax(0, 1fr);
 }
-#app-shell[data-mode="search"] #shared-map {
+.map-shell[data-mode="search"] #shared-map {
   width: min(100% - 48px, 1180px);
   height: min(60vh, 680px);
   min-height: 420px;
@@ -1159,9 +1152,35 @@ input:focus-visible, select:focus-visible {
   .main-nav { justify-content: space-between; gap: 8px; }
   .mode-switch { gap: 14px; }
   .nav-link { height: 32px; white-space: nowrap; }
-  #app-shell[data-mode="search"] .search-layout { grid-template-columns: 1fr; }
-  #app-shell[data-mode="search"] #shared-map {
+  .map-shell[data-mode="search"] .search-layout { grid-template-columns: 1fr; }
+  .map-shell[data-mode="search"] #shared-map {
     width: calc(100% - 32px);
     min-height: 360px;
   }
+}
+
+/* Phones: the brand on one row, the four links on the next, none of them wrapping. */
+@media (max-width: 560px) {
+  .site-header { height: auto; }
+  .topbar {
+    flex-wrap: wrap;
+    height: auto;
+    padding: 6px 12px 0;
+  }
+  .brand { min-height: 36px; }
+  .main-nav {
+    width: 100%;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .nav-link { height: 44px; }
+}
+@media (max-width: 360px) {
+  .nav-link { font-size: 0.75rem; }
+  .main-nav { gap: 6px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  *, *::before, *::after { transition: none !important; }
 }

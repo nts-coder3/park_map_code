@@ -6,7 +6,7 @@
     const clearFiltersButton = document.getElementById("clear-filters");
     const parkCount = document.getElementById("park-count");
     const emptyState = document.getElementById("empty-state");
-    const appShell = document.getElementById("app-shell");
+    const appShell = document.querySelector("main[data-mode]");
     const directorySearch = document.getElementById("directory-search");
     const directoryCityFilter = document.getElementById("directory-city-filter");
     const directoryAmenityFilter = document.getElementById("directory-amenity-filter");
@@ -1637,14 +1637,28 @@
     });
 
     window.bayAreaParks = sanitizedParks;
-    const parkIcons = ['🌳', '🌿', '🌼', '🏞️', '🌷', '🍃', '🌱', '🌾', '🌻', '🌲'];
-    function createParkCard(park, index, isDirectoryCard) {
+    // The site's own tree mark (the same shape as the map pins), not an emoji.
+    function treeGlyph() {
+      const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+      const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+      svg.setAttribute("viewBox", "0 0 24 24");
+      svg.setAttribute("focusable", "false");
+      path.setAttribute("d", "M12 2.5 7 9h2l-4 5h5v6h4v-6h5l-4-5h2L12 2.5Z");
+      path.setAttribute("fill", "currentColor");
+      svg.append(path);
+      return svg;
+    }
+
+    // Whole sports words only: not "Parking" or "Dog park".
+    const sportsFacilitiesOf = (amenities) => amenities.filter((amenity) => /\b(?:field|court|track|pool|skate park)\b/i.test(amenity));
+
+    function createParkCard(park, isDirectoryCard) {
       const title = park.name;
       const city = park.city;
       const region = park.region || "Bay Area";
       const address = park.address || `${city} park`;
       const amenities = Array.isArray(park.amenities) && park.amenities.length ? [...park.amenities] : ["Park"];
-      const sportsFacilities = amenities.filter((amenity) => /(field|court|track|park|pool)/i.test(amenity));
+      const sportsFacilities = sportsFacilitiesOf(amenities);
       const card = document.createElement("a");
       const cardTop = document.createElement("div");
       const icon = document.createElement("span");
@@ -1661,9 +1675,6 @@
         : document.body.dataset.page === "parks"
           ? `index.html?park=${encodeURIComponent(park.id)}`
           : "#park-map";
-      if (!isDirectoryCard && document.body.dataset.page !== "parks") {
-        card.setAttribute("aria-label", `Show ${title} on the map`);
-      }
       card.dataset.parkId = park.id;
       card.dataset.lat = String(park.lat);
       card.dataset.lng = String(park.lng);
@@ -1707,14 +1718,12 @@
       });
 
       card.append(cardTop, heading, location, sampleAddress, description, amenityList);
-      if (!isParksPage) {
-        // The link is read as what it shows (no aria-label that hides the card's text),
-        // followed by what it does.
-        const action = document.createElement("span");
-        action.className = "sr-only";
-        action.textContent = "Show on the map";
-        card.append(action);
-      }
+      // The link is read as what it shows (no aria-label that hides the card's text),
+      // followed by what it does.
+      const action = document.createElement("span");
+      action.className = "sr-only";
+      action.textContent = "Show on the map";
+      card.append(action);
       return card;
     }
 
@@ -1723,13 +1732,13 @@
       ? [...sanitizedParks].sort((left, right) => left.name.localeCompare(right.name))
       : sanitizedParks;
     if (parkGrid) {
-      sanitizedParks.forEach((park, index) => {
-        parkGrid.append(createParkCard(park, index));
+      listedParks.forEach((park) => {
+        parkGrid.append(createParkCard(park));
       });
     }
     if (directoryGrid) {
-      sanitizedParks.forEach((park, index) => {
-        directoryGrid.append(createParkCard(park, index, true));
+      sanitizedParks.forEach((park) => {
+        directoryGrid.append(createParkCard(park, true));
       });
     }
 
@@ -1823,23 +1832,6 @@
     }
 
     function populateAmenityFilter() {
-      const allAmenities = amenityFilter && amenityFilter.querySelector('option[value=""]');
-      if (!allAmenities) return;
-      const labels = new Map();
-      sanitizedParks.forEach((park) => {
-        park.amenities.forEach((amenity) => labels.set(amenity.toLowerCase(), amenity));
-      });
-
-      amenityFilter.replaceChildren(allAmenities);
-      Array.from(labels.values()).sort((left, right) => left.localeCompare(right)).forEach((amenity) => {
-        const option = document.createElement("option");
-        option.value = amenity;
-        option.textContent = amenity;
-        amenityFilter.append(option);
-      });
-    }
-
-    function populateAmenityFilter() {
       if (!amenityFilter) return;
       const amenities = new Map();
       sanitizedParks.forEach((park) => {
@@ -1862,6 +1854,7 @@
     let searchMatchingParks = [];
     let refreshSearchMarkers = function () {};
     let focusSearchPark = function () {};
+    let applyMapGestures = function () {};
     let highlightSearchResult = function () {};
 
     function initSearchPage() {
@@ -1875,6 +1868,9 @@
       const searchButton = document.getElementById("search-submit");
       const clearButton = document.getElementById("clear-search-filters");
       if (!queryInput || !resultsList || !amenityFilters || !cityFilters) return;
+      // the boxes written in the page are for visitors without script; these lists replace them
+      amenityFilters.replaceChildren();
+      cityFilters.replaceChildren();
 
       const selectedAmenities = new Set();
       const selectedCities = new Set();
@@ -2011,6 +2007,26 @@
       updateResults(true);
     }
 
+    // The order the sort menu names, for the cards of one grid. Ties go by park name.
+    function sortedParkCards(order, cards) {
+      const name = (card) => card.querySelector("h2").textContent.trim();
+      const amenityCount = (card) => card.querySelectorAll(".amenity").length;
+      const compareText = (left, right) => left.localeCompare(right, undefined, { sensitivity: "base" });
+      const byName = (left, right) => compareText(name(left), name(right));
+      const byCity = (left, right) => compareText(left.dataset.city || "", right.dataset.city || "");
+      const compare = {
+        "name-desc": (left, right) => byName(right, left),
+        "city-asc": (left, right) => byCity(left, right) || byName(left, right),
+        "city-desc": (left, right) => byCity(right, left) || byName(left, right),
+        "amenities-desc": (left, right) => amenityCount(right) - amenityCount(left) || byName(left, right)
+      }[order] || byName;
+      return [...cards].sort(compare);
+    }
+
+    function sortParkCards(order) {
+      if (parkGrid) parkGrid.append(...sortedParkCards(order, parkCards));
+    }
+
     if (appShell) {
       initSearchPage();
       populateCityFilter();
@@ -2030,14 +2046,27 @@
       applyParkFilters();
     } else if (document.body.dataset.page === "search") {
       initSearchPage();
-    } else {
-      if (document.body.dataset.page === "parks") populateAmenityFilter();
+    } else if (document.body.dataset.page === "parks") {
       populateCityFilter();
+      populateAmenityFilter();
+      if (sortOrder) sortOrder.addEventListener("change", () => sortParkCards(sortOrder.value));
       if (searchInput) searchInput.addEventListener("input", applyParkFilters);
       if (cityFilter) cityFilter.addEventListener("change", applyParkFilters);
       if (amenityFilter) amenityFilter.addEventListener("change", applyParkFilters);
-      if (sortOrder) sortOrder.addEventListener("change", applyParkFilters);
       applyParkFilters();
+    }
+
+    let parkDetailsOpener;
+    let parkDetailsCard = null;
+    function closeParkDetails() {
+      if (!parkDetails || parkDetails.hidden) return;
+      parkDetails.hidden = true;
+      parkDetailsCard = null;
+      // back to where the visitor was, so the keyboard does not start over
+      if (parkDetailsOpener && document.contains(parkDetailsOpener)) {
+        parkDetailsOpener.focus({ preventScroll: true });
+      }
+      parkDetailsOpener = null;
     }
 
     function populateDirectoryFilters() {
@@ -2072,23 +2101,8 @@
       const query = normalizeAmenityKey(directorySearch ? directorySearch.value : "");
       const city = directoryCityFilter ? directoryCityFilter.value.trim().toLowerCase() : "";
       const amenity = directoryAmenityFilter ? directoryAmenityFilter.value : "";
-      const sort = sortOrder ? sortOrder.value : "name-asc";
-      const compareText = (left, right) => left.localeCompare(right, undefined, { sensitivity: "base" });
       let visibleCount = 0;
-      const sortedCards = [...directoryCards].sort((left, right) => {
-        const leftName = left.querySelector("h2").textContent.trim();
-        const rightName = right.querySelector("h2").textContent.trim();
-        const leftCity = left.dataset.city || "";
-        const rightCity = right.dataset.city || "";
-        if (sort === "name-desc") return compareText(rightName, leftName);
-        if (sort === "city-asc") return compareText(leftCity, rightCity) || compareText(leftName, rightName);
-        if (sort === "city-desc") return compareText(rightCity, leftCity) || compareText(leftName, rightName);
-        if (sort === "amenities-desc") {
-          return JSON.parse(right.dataset.amenities || "[]").length
-            - JSON.parse(left.dataset.amenities || "[]").length || compareText(leftName, rightName);
-        }
-        return compareText(leftName, rightName);
-      });
+      const sortedCards = sortedParkCards(sortOrder ? sortOrder.value : "name-asc", directoryCards);
       sortedCards.forEach((card) => {
         const text = normalizeAmenityKey(card.dataset.search || "");
         const matches = (!query || text.includes(query))
@@ -2111,7 +2125,6 @@
       applyDirectoryFilters();
     }
 
-    parkDetailsNoEvents.textContent = "No upcoming events listed.";
     const parkDetailsCloseButton = document.getElementById("park-details-close");
     if (parkDetailsCloseButton) {
       parkDetailsCloseButton.addEventListener("click", closeParkDetails);
@@ -2292,9 +2305,6 @@
     // filters are real buttons in the sidebar.
     function attachAmenityClickHandler(tag) {
       const label = tag.textContent.trim();
-      tag.setAttribute("role", "button");
-      tag.setAttribute("tabindex", "0");
-      tag.setAttribute("aria-pressed", String(activeAmenityTags.has(normalizeAmenityKey(label))));
       tag.addEventListener("click", (event) => {
         event.preventDefault();
         event.stopPropagation();
@@ -2353,7 +2363,6 @@
 
       const query = normalizeAmenityKey(searchInput.value);
       const selectedCity = cityFilter ? cityFilter.value.trim().toLowerCase() : "";
-      const selectedAmenity = amenityFilter ? amenityFilter.value.trim().toLowerCase() : "";
       const activeFilters = [...activeAmenityTags];
       const selectedAmenity = amenityFilter ? amenityFilter.value : "";
       let visibleCount = 0;
@@ -2371,26 +2380,6 @@
         card.hidden = !matches;
         if (matches) visibleCount += 1;
       });
-
-      if (document.body.dataset.page === "parks" && parkGrid) {
-        const sort = sortOrder ? sortOrder.value : "name-asc";
-        const compareText = (left, right) => left.localeCompare(right, undefined, { sensitivity: "base" });
-        const sortedCards = [...parkCards].sort((left, right) => {
-          const leftName = left.querySelector("h2").textContent.trim();
-          const rightName = right.querySelector("h2").textContent.trim();
-          const leftCity = left.dataset.city || "";
-          const rightCity = right.dataset.city || "";
-          if (sort === "name-desc") return compareText(rightName, leftName);
-          if (sort === "city-asc") return compareText(leftCity, rightCity) || compareText(leftName, rightName);
-          if (sort === "city-desc") return compareText(rightCity, leftCity) || compareText(leftName, rightName);
-          if (sort === "amenities-desc") {
-            return JSON.parse(right.dataset.amenities || "[]").length
-              - JSON.parse(left.dataset.amenities || "[]").length || compareText(leftName, rightName);
-          }
-          return compareText(leftName, rightName);
-        });
-        sortedCards.forEach((card) => parkGrid.append(card));
-      }
 
       if (parkCount) {
         parkCount.textContent = `${visibleCount} ${visibleCount === 1 ? "park" : "parks"}`;
@@ -2410,14 +2399,96 @@
       }, 120);
     }
 
-    const mapContainer = document.getElementById("park-map");
-    if (mapContainer && (!window.L || !L.markerClusterGroup)) {
-      if (mapStatus) {
-        mapStatus.textContent = "The interactive map could not load. Check your internet connection and refresh the page.";
-        mapStatus.hidden = false;
+    // The location messages go away by themselves; a map that could not load stays announced.
+    let mapStatusTimer;
+    function showMapStatus(message, hideAfterMs) {
+      if (!mapStatus) return;
+      mapStatus.textContent = message;
+      mapStatus.hidden = false;
+      window.clearTimeout(mapStatusTimer);
+      if (hideAfterMs) {
+        mapStatusTimer = window.setTimeout(() => {
+          mapStatus.hidden = true;
+        }, hideAfterMs);
       }
+    }
+
+    // The details panel needs no map: a card opens it even when the map library could not
+    // load (a school web filter, a CDN outage). With the map, the card also flies to its pin.
+    if (parkDetails) {
+      parkCards.forEach((card) => {
+        card.addEventListener("click", (event) => {
+          event.preventDefault();
+          showParkDetails(card, card);
+          if (!parkMap && mapSection) {
+            mapSection.scrollIntoView({
+              behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth",
+              block: "center"
+            });
+          }
+        });
+      });
+    }
+
+    const mapContainer = document.getElementById("park-map");
+    // Where the map sits in a page that scrolls (the search page, and the map page up to
+    // 1024px wide) the mouse wheel and a one-finger swipe scroll the page, as they do
+    // everywhere else on it. A click on the map hands it the wheel until the pointer
+    // leaves; on touch screens two fingers move and zoom it.
+    const mapScrollsWithPage = () => document.body.dataset.page === "search"
+      || window.matchMedia("(max-width: 1024px)").matches;
+    const touchFirst = () => window.matchMedia("(pointer: coarse)").matches;
+    // The search view of the map page is a scrolling page too: the results, then the map.
+    const searchViewOpen = () => Boolean(appShell) && appShell.dataset.mode === "search";
+    const pageScrollsOverMap = () => mapScrollsWithPage() || searchViewOpen();
+    if (mapContainer && (!window.L || !L.markerClusterGroup)) {
+      showMapStatus("The interactive map could not load. Check your internet connection and refresh the page.");
     } else if (mapContainer) {
-      parkMap = L.map("park-map", { maxZoom: 19 }).setView([37.72, -122.23], 9);
+      // Start on the parks themselves: a first view somewhere else downloads map tiles that
+      // are thrown away a moment later. Zoom 8 still shows the whole Bay Area on a phone;
+      // further out the parks shrink to one dot.
+      parkMap = L.map("park-map", { maxZoom: 19, minZoom: 8, scrollWheelZoom: !mapScrollsWithPage(), dragging: !(mapScrollsWithPage() && touchFirst()) });
+      if (parkCards.length) {
+        parkMap.fitBounds(L.latLngBounds(parkCards.map((card) => [Number(card.dataset.lat), Number(card.dataset.lng)])).pad(0.12));
+      } else {
+        parkMap.setView([defaultLocation.lat, defaultLocation.lng], 9);
+      }
+
+      let wheelHandedToMap = false;
+      const updateMapGestures = () => {
+        if (!pageScrollsOverMap()) {
+          parkMap.scrollWheelZoom.enable();
+          parkMap.dragging.enable();
+          return;
+        }
+        if (!wheelHandedToMap) parkMap.scrollWheelZoom.disable();
+        if (touchFirst()) parkMap.dragging.disable(); else parkMap.dragging.enable();
+      };
+      window.matchMedia("(max-width: 1024px)").addEventListener("change", updateMapGestures);
+      applyMapGestures = updateMapGestures;
+      mapContainer.addEventListener("click", () => {
+        if (!pageScrollsOverMap()) return;
+        wheelHandedToMap = true;
+        parkMap.scrollWheelZoom.enable();
+      });
+      mapContainer.addEventListener("mouseleave", () => {
+        if (!pageScrollsOverMap()) return;
+        wheelHandedToMap = false;
+        parkMap.scrollWheelZoom.disable();
+      });
+      // Say once how the map moves, the first time the page scroll passes over it.
+      const hintsShown = new Set();
+      const showGestureHint = (message) => {
+        if (hintsShown.has(message)) return;
+        hintsShown.add(message);
+        showMapStatus(message, 3000);
+      };
+      mapContainer.addEventListener("wheel", () => {
+        if (!parkMap.scrollWheelZoom.enabled()) showGestureHint("Click the map to zoom it with the mouse wheel.");
+      }, { passive: true });
+      mapContainer.addEventListener("touchmove", (event) => {
+        if (event.touches.length === 1 && !parkMap.dragging.enabled()) showGestureHint("Use two fingers to move the map.");
+      }, { passive: true });
       markerLayer = L.markerClusterGroup({
         chunkedLoading: document.body.dataset.page !== "search"
       }).addTo(parkMap);
@@ -2590,7 +2661,7 @@
         const title = park.name;
         const location = `${park.city}, CA`;
         const address = park.address || `${park.city} park`;
-        const sportsFacilities = park.amenities.filter((amenity) => /(field|court|track|park|pool)/i.test(amenity)).join(", ");
+        const sportsFacilities = sportsFacilitiesOf(park.amenities).join(", ");
         const marker = L.marker([
           Number(park.lat),
           Number(park.lng)
@@ -2617,15 +2688,18 @@
           popup.append(popupSports);
         }
         marker.bindPopup(popup);
-        marker.on("click", () => {
-          if (card && appShell && appShell.dataset.mode === "search") {
+        // A click and Enter both open the popup, and the details panel follows the popup:
+        // Leaflet sends no click for Enter, so keyboard users got the popup only. When a
+        // card already opened this park's details, they stay as they are. In the search view
+        // a pin selects the park's result in the list instead.
+        marker.on("popupopen", () => {
+          if (!card || searchViewOpen()) {
             focusRequest += 1;
             highlightSearchResult(park.id, true);
-          } else if (card) showParkDetails(card);
-          else {
-            focusRequest += 1;
-            highlightSearchResult(park.id, true);
+            return;
           }
+          if (!parkDetails || (parkDetailsCard === card && !parkDetails.hidden)) return;
+          showParkDetails(card, marker.getElement());
         });
         parkMarkers.push({ card, park, marker, recommendationLabel });
         searchMarkersById.set(park.id, marker);
@@ -2635,7 +2709,6 @@
             event.preventDefault();
             parkCards.forEach((parkCard) => parkCard.classList.remove("is-selected"));
             card.classList.add("is-selected");
-            showParkDetails(card);
             const request = ++focusRequest;
             mapSection.scrollIntoView({
               behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth",
@@ -2701,8 +2774,14 @@
         window.addEventListener("resize", () => parkMap.invalidateSize({ pan: false }));
       }
 
-      if (document.body.dataset.page === "map" && !linkedPark) {
-        locateUser(false);
+      // The browser asks for the visitor's location only when they press the location
+      // button. A visitor who has allowed it before gets the nearest parks straight away.
+      if (document.body.dataset.page === "map" && !linkedPark && navigator.permissions && navigator.permissions.query) {
+        navigator.permissions.query({ name: "geolocation" })
+          .then((permission) => {
+            if (permission.state === "granted") locateUser(false);
+          })
+          .catch(() => {});
       }
     }
 
@@ -2732,6 +2811,7 @@
       }
       if (mode === "search") refreshSearchMarkers();
       if (mode === "explore") updateParkMarkerLayers();
+      applyMapGestures();
       if (parkMap) window.requestAnimationFrame(() => parkMap.invalidateSize({ pan: false }));
     }
 
