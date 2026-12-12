@@ -99,6 +99,7 @@ function createHarness(options) {
   var mail = createMailStub();
   var server = backend.createServer({
     applicationsFile: file,
+    parksFile: path.join(directory, "parks.json"),
     sendEmail: mail.send,
     config: Object.assign({
       adminPasskey: adminPasskey,

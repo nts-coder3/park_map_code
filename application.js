@@ -128,15 +128,19 @@
       const allowedImageTypes = ["image/jpeg", "image/png", "image/gif", "image/webp"];
       const selectedImages = Array.from(imageInput.files);
       const totalImageSize = selectedImages.reduce((total, image) => total + image.size, 0);
+      // site-status.js can set a smaller total: on Vercel one request carries at most
+      // 4.5 MB, and photos grow by a third on the way.
+      const totalLimitMb = Number(document.documentElement.dataset.photoLimitMb) || 10;
+      const eachLimitMb = Math.min(4, totalLimitMb);
       if (selectedImages.some((image) => (
-        !allowedImageTypes.includes(image.type) || image.size > 4 * 1024 * 1024
+        !allowedImageTypes.includes(image.type) || image.size > eachLimitMb * 1024 * 1024
       ))) {
-        imageInput.setCustomValidity("Each image must be a JPG, PNG, GIF, or WebP file no larger than 4 MB.");
+        imageInput.setCustomValidity(`Each image must be a JPG, PNG, GIF, or WebP file no larger than ${eachLimitMb} MB.`);
         imageInput.reportValidity();
         return;
       }
-      if (totalImageSize > 10 * 1024 * 1024) {
-        imageInput.setCustomValidity("The total size of your images must be no more than 10 MB.");
+      if (totalImageSize > totalLimitMb * 1024 * 1024) {
+        imageInput.setCustomValidity(`The total size of your images must be no more than ${totalLimitMb} MB.`);
         imageInput.reportValidity();
         return;
       }
@@ -180,6 +184,9 @@
           result = null; // not JSON: for example the host's error page
         }
         if (!response.ok) {
+          if (response.status === 413 && !(result && result.error)) {
+            throw new FormError("Your photos are too large to send together. Choose fewer or smaller photos.");
+          }
           throw new FormError((result && result.error) || FALLBACK_ERROR);
         }
         if (!result || !result.id) {

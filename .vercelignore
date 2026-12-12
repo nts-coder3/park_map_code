@@ -1,0 +1,15 @@
+# Files Vercel does not upload. (Vercel reads this on Git and CLI deploys.)
+
+# The Function in api/park.js answers /site-status.js (open or closed, from the
+# settings). A static file at that address would be served instead of it.
+/site-status.js
+
+# Local server data, notes and tests: not part of the live site.
+/data
+/_internal
+/.claude
+/tests
+/*.test.js
+/supabase
+/.env
+/.env.*

@@ -16,22 +16,27 @@ function read(name) {
 var html = read("home.html");
 var css = read("home.css");
 
-test("home: the park count matches the parks in park-map.js", function () {
-  var data = read("park-map.js");
-  var parks = (data.match(/"amenities":\s*\[/g) || []).length;
-  var shown = html.match(/data-park-count>(\d+)</);
-  assert.ok(shown, "home.html shows a park count");
-  assert.equal(Number(shown[1]), parks, "update the count in home.html when parks are added or removed");
+// The parks now come from the admin (Supabase on the live site, 1000+ parks in six
+// cities) or, without it, from park-map.js's built-in list. A fixed number or city
+// list on the landing page would be wrong for one of them, so there is none.
+test("home: no fixed park count or city list that the data can outgrow", function () {
+  assert.doesNotMatch(html, /data-park-count/);
+  var text = html.replace(/<[^>]+>/g, " ");
+  assert.doesNotMatch(text, /\b\d+\s+parks\b/i, "no number of parks in the text");
+  assert.doesNotMatch(text, /San Jose and Santa Clara|South Bay/, "no city list that only fits the built-in parks");
 });
 
-test("home: every amenity chip is a real amenity from the data", function () {
-  var data = read("park-map.js").toLowerCase();
+test("home: every amenity chip is a real amenity (the workbook's names or the built-in data)", function () {
+  var builtIn = read("park-map.js").toLowerCase();
+  var workbook = require(path.join(ROOT, "parks.js")).AMENITIES.map(function (amenity) { return amenity.label.toLowerCase(); });
   var list = html.match(/<ul class="home-chips"[^>]*>([\s\S]*?)<\/ul>/);
   assert.ok(list, "amenity chip list");
   var chips = list[1].match(/<li>([^<]+)<\/li>/g).map(function (li) { return li.replace(/<\/?li>/g, ""); });
   assert.ok(chips.length >= 10);
   chips.forEach(function (chip) {
-    assert.ok(data.indexOf('"' + chip.toLowerCase() + '"') !== -1, chip + " is in park-map.js");
+    var name = chip.toLowerCase();
+    assert.ok(workbook.indexOf(name) !== -1 || builtIn.indexOf('"' + name + '"') !== -1,
+      chip + " is an amenity name from the workbook or park-map.js");
   });
 });
 
@@ -45,7 +50,7 @@ test("home: skip link, favicon, canonical and share tags", function () {
   });
 });
 
-test("home: works with JavaScript off (no page script, the count is in the HTML)", function () {
+test("home: works with JavaScript off (no page script)", function () {
   var scripts = html.match(/<script[^>]*>/g) || [];
   assert.deepEqual(scripts, ['<script src="site-status.js">']);
 });

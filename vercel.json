@@ -1,4 +1,11 @@
 {
+  "rewrites": [
+    { "source": "/admin", "destination": "/api/park?route=admin" },
+    { "source": "/admin/:path*", "destination": "/api/park?route=admin/:path*" },
+    { "source": "/api/applications", "destination": "/api/park?route=api/applications" },
+    { "source": "/site-status.js", "destination": "/api/park?route=site-status.js" },
+    { "source": "/parks.json", "destination": "/api/park?route=parks.json" }
+  ],
   "headers": [
     {
       "source": "/(.*)",
@@ -8,7 +15,7 @@
       ]
     },
     {
-      "source": "/((?!application\\.html$).*)",
+      "source": "/((?!application\\.html$|admin$|admin/|api/).*)",
       "headers": [
         { "key": "Referrer-Policy", "value": "strict-origin-when-cross-origin" }
       ]
@@ -17,6 +24,32 @@
       "source": "/application.html",
       "headers": [
         { "key": "Referrer-Policy", "value": "no-referrer" }
+      ]
+    },
+    {
+      "source": "/(admin|admin/login|admin/logout|admin/applications/[a-f0-9]+/decision|admin/parks|admin/parks/.*)",
+      "headers": [
+        { "key": "Cache-Control", "value": "no-store" },
+        { "key": "Content-Security-Policy", "value": "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'; img-src 'self'" },
+        { "key": "Referrer-Policy", "value": "same-origin" },
+        { "key": "X-Robots-Tag", "value": "noindex, nofollow" }
+      ]
+    },
+    {
+      "source": "/admin/applications/([a-f0-9]+)/photos/([0-9]+)",
+      "headers": [
+        { "key": "Cache-Control", "value": "private, no-store" },
+        { "key": "Content-Security-Policy", "value": "default-src 'none'; sandbox" },
+        { "key": "Referrer-Policy", "value": "same-origin" },
+        { "key": "X-Robots-Tag", "value": "noindex, nofollow" }
+      ]
+    },
+    {
+      "source": "/api/(.*)",
+      "headers": [
+        { "key": "Cache-Control", "value": "no-store" },
+        { "key": "Referrer-Policy", "value": "no-referrer" },
+        { "key": "X-Robots-Tag", "value": "noindex, nofollow" }
       ]
     }
   ]

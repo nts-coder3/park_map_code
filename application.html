@@ -27,23 +27,19 @@
         <span>Bay Area Parks</span>
       </a>
       <nav class="main-nav" aria-label="Main navigation">
-        <a class="nav-link" href="index.html#explore">Explore</a>
-        <a class="nav-link" href="index.html#parks">All Parks</a>
-        <a class="nav-link" href="index.html#search">Search</a>
-        <a class="nav-link active" href="application.html">Suggest a Park</a>
+        <a class="nav-link" href="index.html">Explore Map</a>
+        <a class="nav-link active" href="application.html" aria-current="page">Suggest a Park</a>
       </nav>
     </div>
   </header>
 
   <main class="application-shell" id="main">
+    <div class="card-intro">
+      <h1 id="application-heading">Suggest a park</h1>
+      <p>Know a park that’s not on our map? Submit it for review and help us build a more complete Bay Area parks directory.</p>
+    </div>
+
     <section class="application-card" aria-labelledby="application-heading">
-      <div class="card-intro">
-        <div class="icon-wrap" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><path d="M12 2.5 7 9h2l-4 5h5v6h4v-6h5l-4-5h2L12 2.5Z" fill="currentColor"/></svg></div>
-        <div>
-          <h1 id="application-heading">Suggest a park</h1>
-          <p>Know a park that’s not on our map? Submit it for review and help us build a more complete Bay Area parks directory.</p>
-        </div>
-      </div>
 
       <div class="coming-soon applications-closed">
         <h2>Suggestions are coming soon</h2>
@@ -70,18 +66,18 @@
             <label for="address">Street address</label>
             <input id="address" name="address" type="text" maxlength="300" autocomplete="street-address" aria-describedby="location-help" placeholder="e.g. 123 Park Ave, San Jose, CA 95110">
           </div>
-          <p class="help-text" id="location-help">Provide an address, or enter both coordinates. Coordinates are optional if you provide an address.</p>
 
           <div class="field-grid field-grid--two">
             <div class="field">
-              <label for="latitude">Latitude</label>
+              <div class="label-row"><label for="latitude">Latitude</label> <span class="optional-label">(optional)</span></div>
               <input id="latitude" name="latitude" type="number" min="-90" max="90" step="any" inputmode="decimal" placeholder="e.g. 37.3382">
             </div>
             <div class="field">
-              <label for="longitude">Longitude</label>
+              <div class="label-row"><label for="longitude">Longitude</label> <span class="optional-label">(optional)</span></div>
               <input id="longitude" name="longitude" type="number" min="-180" max="180" step="any" inputmode="decimal" placeholder="e.g. -121.8863">
             </div>
           </div>
+          <p class="help-text" id="location-help">Provide an address, or enter both coordinates. Coordinates are optional if you provide an address.</p>
         </fieldset>
 
         <fieldset class="amenities-field">
@@ -115,7 +111,7 @@
           <label for="images">Upload photos <span class="optional-label">(optional)</span></label>
           <div class="upload-box">
             <input id="images" name="images" type="file" accept="image/jpeg,image/png,image/gif,image/webp" multiple aria-describedby="image-help">
-            <span class="upload-hint">Choose photos, or drag them here</span>
+            <span class="upload-hint">Click to upload photos or drag and drop</span>
           </div>
           <ul class="image-list" id="image-list" aria-live="polite"></ul>
           <p class="help-text" id="image-help">Up to 5 JPG, PNG, GIF, or WebP files; 4 MB each.</p>
