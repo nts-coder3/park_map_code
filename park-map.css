@@ -140,6 +140,9 @@ html[data-applications="open"] .applications-closed { display: none; }
   background: #eef3ea;
 }
 .sidebar {
+  /* holds the cards' hidden screen-reader text (.sr-only is absolute): without it that
+     text is placed against the page and stretches it ~25,000px below the footer */
+  position: relative;
   background: #f4f3ee;
   border-right: 1px solid var(--color-border);
   padding: 18px 16px 12px;
@@ -350,7 +353,14 @@ body.is-sidebar-resizing {
   display: grid;
   gap: 12px;
 }
+/* The cards follow the side panel's own width (it can be dragged wider, and on
+   tablets it is the full width): one column when narrow, two once there is room. */
+.sidebar { container: park-sidebar / inline-size; }
+@container park-sidebar (min-width: 600px) {
+  .park-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
 .park-card {
+  position: relative;
   display: block;
   width: 100%;
   background: rgba(255,255,255,0.58);
