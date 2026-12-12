@@ -362,6 +362,12 @@ input:focus-visible, select:focus-visible {
   background: var(--color-sage);
   font-size: 0.875rem;
 }
+.site-footer nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 24px;
+  justify-content: center;
+}
 .site-footer a {
   display: inline-flex;
   align-items: center;
