@@ -60,40 +60,29 @@
         </svg>
         <input id="park-search" type="search" placeholder="Search parks, locations, or amenities..." aria-label="Search parks or amenities">
       </label>
-      <button class="search-button" type="button">Search</button>
+      <button class="search-button" id="search-submit" type="button">Search</button>
     </div>
 
     <div class="search-layout">
       <aside class="filter-panel" aria-label="Park filters">
         <div class="panel-header-row">
           <h2>Filter by Amenities</h2>
-          <button class="clear-button" type="button">Clear all</button>
+          <button class="clear-button" id="clear-search-filters" type="button">Clear all</button>
         </div>
-        <div class="checkbox-list">
-          <label><input type="checkbox"> Playground</label>
-          <label><input type="checkbox"> Restrooms</label>
-          <label><input type="checkbox"> Picnic Areas</label>
-          <label><input type="checkbox"> Sports Fields</label>
-          <label><input type="checkbox"> Basketball</label>
-          <label><input type="checkbox"> Tennis</label>
-          <label><input type="checkbox"> Dog Parks</label>
-          <label><input type="checkbox"> Parking</label>
-          <label><input type="checkbox"> Drinking Fountains</label>
-        </div>
+        <div class="checkbox-list" id="amenity-filters" aria-label="Available amenities"></div>
         <div class="city-block">
           <h3>Filter by City</h3>
-          <label><input type="checkbox"> San Jose</label>
-          <label><input type="checkbox"> Santa Clara</label>
-          <label><input type="checkbox"> Oakland</label>
-          <label><input type="checkbox"> Berkeley</label>
+          <div class="city-filter-list" id="city-filters" aria-label="Available cities"></div>
         </div>
       </aside>
 
       <section class="results-panel" aria-live="polite">
         <div class="panel-header-row panel-header-row--flattened">
-          <strong id="park-count">63 matching parks</strong>
+          <strong id="park-count">Loading parks...</strong>
         </div>
         <ul id="park-results" class="search-result-list"></ul>
+        <p id="search-empty-state" class="search-empty-state" role="status" hidden></p>
+        <button id="load-more-results" class="load-more-button" type="button" hidden>Load 12 more parks</button>
       </section>
 
       <aside class="map-preview" aria-label="Park map preview">
@@ -101,7 +90,6 @@
       </aside>
     </div>
 
-    <div id="filter-results" class="filter-results hidden"></div>
   </main>
 
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
