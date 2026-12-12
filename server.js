@@ -92,7 +92,7 @@ var config = {
   // 0 = none: visitors are told apart by the connection's own address.
   trustProxy: process.env.TRUST_PROXY ? Number(process.env.TRUST_PROXY) : 0,
   // The one passkey that signs the administrator in at /admin/login. It is a setting only: never logged, never written into a page.
-  adminPasskey: process.env.ADMIN_PASSKEY,
+  adminPasskey: process.env.PARK_ADMIN_PASSWORD,
   cookieSecure: process.env.PARK_COOKIE_SECURE !== "false"
 };
 
@@ -103,7 +103,7 @@ function requireConfiguration(settings) {
   if (!settings.from || !EMAIL_PATTERN.test(settings.from)) missing.push("RESEND_FROM_EMAIL");
   if (!settings.reviewEmail || !EMAIL_PATTERN.test(settings.reviewEmail)) missing.push("PARK_REVIEW_EMAIL");
   if (typeof settings.adminPasskey !== "string" || !settings.adminPasskey) {
-    missing.push("ADMIN_PASSKEY");
+    missing.push("PARK_ADMIN_PASSWORD");
   }
   if (typeof process.env.PARK_COOKIE_SECURE !== "undefined"
     && process.env.PARK_COOKIE_SECURE !== "true" && process.env.PARK_COOKIE_SECURE !== "false") {
@@ -1041,7 +1041,7 @@ function createServer(options) {
   app.acceptedLimiter = createRateLimiter(SUBMISSION_LIMIT, SUBMISSION_WINDOW_MS);
   app.refusedLimiter = createRateLimiter(REFUSED_LIMIT, SUBMISSION_WINDOW_MS);
   app.publicOrigin = originOf(app.publicUrl);
-  // The administrator signs in with ADMIN_PASSKEY; the limiter counts sign-in attempts
+  // The administrator signs in with PARK_ADMIN_PASSWORD; the limiter counts sign-in attempts
   // per visitor (the proxy-aware address, like the submission limits).
   var auth = authModule.createAdminAuth(app, function (request) {
     return visitorAddress(request, app);

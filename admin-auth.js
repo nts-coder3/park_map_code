@@ -27,7 +27,7 @@ function parseCookies(header) {
   return cookies;
 }
 
-// The administrator signs in with one passkey (config.adminPasskey, from ADMIN_PASSKEY).
+// The administrator signs in with one passkey (config.adminPasskey, from PARK_ADMIN_PASSWORD).
 // addressOf(request) says who is asking; the server passes the proxy-aware one, so
 // behind a host's proxy each visitor has their own sign-in limit.
 function createAdminAuth(config, addressOf) {

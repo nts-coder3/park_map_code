@@ -25,6 +25,7 @@
 }
 .home-hero-copy {
   flex: 0 1 612px;
+  padding-top: 8px;
   display: flex;
   flex-direction: column;
   gap: 14px;
@@ -143,7 +144,7 @@
   place-items: center;
   width: 44px;
   height: 44px;
-  margin-bottom: 4px;
+  margin-bottom: 14px; /* Figma: 4px spacer + one 10px gap */
   border-radius: 50%;
   background: var(--color-sage);
 }
@@ -195,7 +196,7 @@
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
-  margin: 0;
+  margin: 8px 0 0;
   padding: 10px 0 0;
   list-style: none;
 }

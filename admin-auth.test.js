@@ -1,6 +1,6 @@
 "use strict";
 
-// The administrator signs in with one passkey (ADMIN_PASSKEY). These checks cover the
+// The administrator signs in with one passkey (PARK_ADMIN_PASSWORD). These checks cover the
 // auth module on its own and the sign-in form end to end through the real server.
 
 var test = require("node:test");
@@ -131,7 +131,7 @@ test("a wrong, empty or overlong passkey is refused; a bad CSRF token too", asyn
   });
 });
 
-test("a missing or empty ADMIN_PASSKEY setting lets nobody in; a short one works", async function () {
+test("a missing or empty PARK_ADMIN_PASSWORD setting lets nobody in; a short one works", async function () {
   var unset = authModule.createAdminAuth({ cookieSecure: false });
   assert.strictEqual((await attempt(unset, "anything-at-all-123456")).error, 503);
   var empty = authModule.createAdminAuth({ adminPasskey: "", cookieSecure: false });
@@ -166,7 +166,7 @@ test("cookies are Secure unless turned off, and isSameOrigin checks the origin",
   }, true), false);
 });
 
-test("requireConfiguration names ADMIN_PASSKEY when it is missing or empty, and no longer needs Supabase", function () {
+test("requireConfiguration names PARK_ADMIN_PASSWORD when it is missing or empty, and no longer needs Supabase", function () {
   var settings = {
     apiKey: "re_test", from: "parks@example.com", reviewEmail: "review@example.com",
     adminPasskey: PASSKEY, publicUrl: "", trustProxy: 0
@@ -174,10 +174,10 @@ test("requireConfiguration names ADMIN_PASSKEY when it is missing or empty, and 
   assert.doesNotThrow(function () { backend.requireConfiguration(settings); });
   assert.throws(function () {
     backend.requireConfiguration(Object.assign({}, settings, { adminPasskey: undefined }));
-  }, /ADMIN_PASSKEY/);
+  }, /PARK_ADMIN_PASSWORD/);
   assert.throws(function () {
     backend.requireConfiguration(Object.assign({}, settings, { adminPasskey: "" }));
-  }, /ADMIN_PASSKEY/);
+  }, /PARK_ADMIN_PASSWORD/);
   // no minimum length
   assert.doesNotThrow(function () {
     backend.requireConfiguration(Object.assign({}, settings, { adminPasskey: "a" }));

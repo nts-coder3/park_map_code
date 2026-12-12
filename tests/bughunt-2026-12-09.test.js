@@ -261,7 +261,7 @@ test("26 Nov REVIEW_EMAIL: the server will not start without a review inbox, and
 
 // ---------------------------------------------------------------- /admin lockout (26 Nov)
 
-test("26 Nov /admin lockout (now ADMIN_PASSKEY sign-in): 5 tries, then 429 for that visitor only", async function (t) {
+test("26 Nov /admin lockout (now PARK_ADMIN_PASSWORD sign-in): 5 tries, then 429 for that visitor only", async function (t) {
   var h = await harness(t, { config: { trustProxy: 1 } });
   function as(visitor, passkey) {
     return h.login(passkey, { "X-Forwarded-For": visitor });

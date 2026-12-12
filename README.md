@@ -31,7 +31,7 @@ Use Node.js 18 or newer.
    PARK_REVIEW_EMAIL=review-inbox@example.com
    PARK_PUBLIC_URL=
    TRUST_PROXY=0
-   ADMIN_PASSKEY=replace_with_your_admin_passkey
+   PARK_ADMIN_PASSWORD=replace_with_your_admin_password
    PARK_COOKIE_SECURE=false
    ```
 
@@ -41,7 +41,7 @@ Use Node.js 18 or newer.
 
    `PARK_REVIEW_EMAIL` is the inbox that receives new suggestions. It is required: the server does not start without it.
 
-   `ADMIN_PASSKEY` is the one passkey that signs the administrator in at `/admin/login`. It is required (any length); the server does not start without it. A long random one is hardest to guess, for example from PowerShell: `[Convert]::ToBase64String([Security.Cryptography.RandomNumberGenerator]::GetBytes(30))`. Set it on the host (on Render: Environment), never in the code, and share it only with the people who review applications. To lock everyone out, change it and restart the server.
+   `PARK_ADMIN_PASSWORD` is the one passkey that signs the administrator in at `/admin/login`. It is required (any length); the server does not start without it. A long random one is hardest to guess, for example from PowerShell: `[Convert]::ToBase64String([Security.Cryptography.RandomNumberGenerator]::GetBytes(30))`. Set it on the host (on Render: Environment), never in the code, and share it only with the people who review applications. To lock everyone out, change it and restart the server.
 
    `PARK_COOKIE_SECURE=false` lets the admin sign-in cookie work on `http://127.0.0.1` while developing. Leave it out (or set `true`) on the public HTTPS site.
 
@@ -53,9 +53,9 @@ Use Node.js 18 or newer.
    ```
 
 4. Open `http://127.0.0.1:8080` to use the park map and application form.
-5. Open `http://127.0.0.1:8080/admin/login` and enter the passkey (`ADMIN_PASSKEY`).
+5. Open `http://127.0.0.1:8080/admin/login` and enter the passkey (`PARK_ADMIN_PASSWORD`).
 
-No email address, passkey or key is stored in the code or the public HTML. The server refuses to start if its required email settings or `ADMIN_PASSKEY` are missing.
+No email address, passkey or key is stored in the code or the public HTML. The server refuses to start if its required email settings or `PARK_ADMIN_PASSWORD` are missing.
 
 `/admin` lists 20 applications per page, newest first. Only a visitor who signed in with the passkey can open it; the sign-in lasts 8 hours or until **Sign out**. After 5 sign-in attempts from one visitor within 15 minutes, `/admin/login` answers that visitor with "Too many sign-in attempts" (HTTP 429), even for the right passkey, until the 15 minutes are over. Other visitors can still sign in.
 
@@ -63,7 +63,7 @@ Run the checks with `node --test`. It runs `server.test.js`, `admin-auth.test.js
 
 ### Supabase (not used for now)
 
-The server does not use Supabase: the administrator signs in with `ADMIN_PASSKEY`, and the parks shown on the map are in the site's own files. The migration [`supabase/migrations/20261211000000_admin_auth_and_park_rls.sql`](./supabase/migrations/20261211000000_admin_auth_and_park_rls.sql) is kept for later: it creates a `parks` table (with Row Level Security) for when park records move to a database, plus the `admin_users` table of the earlier Supabase sign-in, which is no longer used. Nothing needs to be set up in Supabase to run the site today.
+The server does not use Supabase: the administrator signs in with `PARK_ADMIN_PASSWORD`, and the parks shown on the map are in the site's own files. The migration [`supabase/migrations/20261211000000_admin_auth_and_park_rls.sql`](./supabase/migrations/20261211000000_admin_auth_and_park_rls.sql) is kept for later: it creates a `parks` table (with Row Level Security) for when park records move to a database, plus the `admin_users` table of the earlier Supabase sign-in, which is no longer used. Nothing needs to be set up in Supabase to run the site today.
 
 
 ### Deployment and data
