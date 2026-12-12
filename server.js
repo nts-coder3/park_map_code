@@ -16,12 +16,14 @@ var STATIC_ASSETS = {
   "/park-map.css": { filename: "park-map.css", contentType: "text/css; charset=utf-8" },
   "/park-map.js": { filename: "park-map.js", contentType: "text/javascript; charset=utf-8" },
   "/application.css": { filename: "application.css", contentType: "text/css; charset=utf-8" },
+  "/home.css": { filename: "home.css", contentType: "text/css; charset=utf-8" },
   "/application.js": { filename: "application.js", contentType: "text/javascript; charset=utf-8" },
   "/favicon.svg": { filename: "favicon.svg", contentType: "image/svg+xml" }
 };
 var PAGES = {
   "/": "index.html",
   "/index.html": "index.html",
+  "/home.html": "home.html",
   "/parks.html": "parks.html",
   "/search.html": "search.html",
   "/application.html": "application.html",
@@ -32,9 +34,10 @@ var PAGE_ALIASES = {
   "/search": "/search.html",
   "/application": "/application.html",
   "/suggest": "/application.html",
-  "/privacy": "/privacy.html"
+  "/privacy": "/privacy.html",
+  "/home": "/home.html"
 };
-var SITEMAP_PAGES = ["/", "/parks.html", "/search.html", "/application.html", "/privacy.html"];
+var SITEMAP_PAGES = ["/", "/home.html", "/parks.html", "/search.html", "/application.html", "/privacy.html"];
 var EMAIL_PATTERN = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 var MAX_REQUEST_BYTES = 15 * 1024 * 1024;
 var MAX_IMAGE_BYTES = 4 * 1024 * 1024;

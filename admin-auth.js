@@ -81,6 +81,19 @@ function createAdminAuth(config, addressOf) {
     if (session && session.id) sessions.delete(session.id);
     deleteCookie(response, SESSION_COOKIE, "/admin", true);
     if (request.method !== "GET" && request.method !== "HEAD") request.resume();
+    // A browser opening /admin while signed out gets a page with a link to sign in;
+    // scripts and other clients keep the plain text answer. Both are 401.
+    if (request.method === "GET" && /text\/html/.test(request.headers.accept || "")) {
+      response.writeHead(401, {
+        "Content-Type": "text/html; charset=utf-8",
+        "Cache-Control": "no-store",
+        "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+      });
+      response.end('<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex"><title>Sign in required | Bay Area Parks</title>'
+        + '<style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#f5f5ef;color:#183228;font-family:"Segoe UI",Arial,sans-serif}main{max-width:420px;margin:24px;padding:28px;border:1px solid #dfe8dc;border-radius:16px;background:#fff;text-align:center}h1{margin:0 0 8px;font-size:1.4rem}p{margin:0 0 20px;color:#56645b}a{display:inline-flex;align-items:center;min-height:44px;padding:0 20px;border-radius:10px;background:#1b4a37;color:#fff;font-weight:700;text-decoration:none}a:focus-visible{outline:2px solid #1b4a37;outline-offset:3px}</style></head>'
+        + '<body><main><h1>Sign in required</h1><p>Authentication required. Sign in to review park suggestions.</p><a href="/admin/login">Sign in</a></main></body></html>');
+      return;
+    }
     writeAuthError(response, 401, "Authentication required. Sign in at /admin/login.");
   }
 

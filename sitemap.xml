@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
   <url><loc>https://bayareaparks.vercel.app/</loc></url>
+  <url><loc>https://bayareaparks.vercel.app/home.html</loc></url>
   <url><loc>https://bayareaparks.vercel.app/parks.html</loc></url>
   <url><loc>https://bayareaparks.vercel.app/search.html</loc></url>
   <url><loc>https://bayareaparks.vercel.app/application.html</loc></url>
