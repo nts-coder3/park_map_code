@@ -30,7 +30,10 @@ function parseCookies(header) {
   return cookies;
 }
 
-function createAdminAuth(config, requestOverride) {
+// addressOf(request) says who is asking; the server passes the proxy-aware one, so
+// behind a host's proxy each visitor has their own sign-in limit.
+function createAdminAuth(config, requestOverride, addressOf) {
+  addressOf = addressOf || function (request) { return request.socket.remoteAddress || "unknown"; };
   var sessions = new Map();
   var loginAttempts = new Map();
   var cookieSecure = config.cookieSecure !== false;
@@ -70,12 +73,14 @@ function createAdminAuth(config, requestOverride) {
     }
 
     var parsed = url.parse(config.supabaseUrl.replace(/\/+$/, "") + endpoint);
+    // The publishable and secret keys (sb_publishable_..., sb_secret_...) are not JWTs:
+    // they go only in the apikey header. Authorization: Bearer carries nothing but a
+    // signed-in user's access token.
     var headers = {
       "apikey": options.apiKey,
       "Accept": "application/json"
     };
-    var authorizationToken = options.authorizationToken || options.accessToken;
-    if (authorizationToken) headers.Authorization = "Bearer " + authorizationToken;
+    if (options.accessToken) headers.Authorization = "Bearer " + options.accessToken;
     var body = options.body ? Buffer.from(JSON.stringify(options.body)) : null;
     if (body) {
       headers["Content-Type"] = "application/json";
@@ -157,7 +162,7 @@ function createAdminAuth(config, requestOverride) {
   function getCurrentUser(session, callback) {
     requestSupabase("/auth/v1/user", {
       method: "GET",
-      apiKey: config.supabaseAnonKey,
+      apiKey: config.supabasePublishableKey,
       accessToken: session.accessToken
     }, function (error, statusCode, user) {
       if (error) {
@@ -197,7 +202,7 @@ function createAdminAuth(config, requestOverride) {
     }
     requestSupabase("/auth/v1/token?grant_type=refresh_token", {
       method: "POST",
-      apiKey: config.supabaseAnonKey,
+      apiKey: config.supabasePublishableKey,
       body: { refresh_token: session.refreshToken }
     }, function (error, statusCode, data) {
       if (error) {
@@ -213,7 +218,7 @@ function createAdminAuth(config, requestOverride) {
       session.refreshToken = data.refresh_token;
       requestSupabase("/auth/v1/user", {
         method: "GET",
-        apiKey: config.supabaseAnonKey,
+        apiKey: config.supabasePublishableKey,
         accessToken: session.accessToken
       }, function (verifyError, verifyStatus, user) {
         if (verifyError) {
@@ -253,8 +258,7 @@ function createAdminAuth(config, requestOverride) {
       requestSupabase("/rest/v1/admin_users?select=user_id&user_id=eq."
         + encodeURIComponent(authenticated.user.id), {
         method: "GET",
-        apiKey: config.supabaseServiceRoleKey,
-        authorizationToken: config.supabaseServiceRoleKey
+        apiKey: config.supabaseSecretKey
       }, function (lookupError, statusCode, rows) {
         if (lookupError || statusCode !== 200 || !Array.isArray(rows)) {
           if (request.method !== "GET" && request.method !== "HEAD") request.resume();
@@ -293,7 +297,7 @@ function createAdminAuth(config, requestOverride) {
 
   function withinLoginLimit(request) {
     var now = Date.now();
-    var address = request.socket.remoteAddress || "unknown";
+    var address = addressOf(request);
     if (loginAttempts.size >= 5000 && !loginAttempts.has(address)) {
       loginAttempts.forEach(function (timestamps, knownAddress) {
         if (!timestamps.some(function (timestamp) { return now - timestamp < LOGIN_WINDOW_MS; })) {
@@ -333,7 +337,7 @@ function createAdminAuth(config, requestOverride) {
 
     requestSupabase("/auth/v1/token?grant_type=password", {
       method: "POST",
-      apiKey: config.supabaseAnonKey,
+      apiKey: config.supabasePublishableKey,
       body: { email: credentials.email.trim(), password: credentials.password }
     }, function (error, statusCode, data) {
       if (error) {
@@ -363,7 +367,7 @@ function createAdminAuth(config, requestOverride) {
         expiresAt: Date.now() + SESSION_TTL_MS
       };
       sessions.set(sessionId, session);
-      loginAttempts.delete(request.socket.remoteAddress || "unknown");
+      loginAttempts.delete(addressOf(request));
       setCookie(response, SESSION_COOKIE, sessionId, "/admin", Math.floor(SESSION_TTL_MS / 1000), true);
       deleteCookie(response, LOGIN_CSRF_COOKIE, "/admin/login", true);
       callback(null, { user: data.user, session: session });
@@ -388,15 +392,26 @@ function createAdminAuth(config, requestOverride) {
 
 module.exports = {
   createAdminAuth: createAdminAuth,
-  isSameOrigin: function (request, cookieSecure) {
+  // Whether a form post came from this site's own page. publicOrigin (optional) is the
+  // site's configured public address.
+  isSameOrigin: function (request, cookieSecure, publicOrigin) {
     var origin = request.headers.origin;
+    // A page with "Referrer-Policy: no-referrer" posts with Origin: null, also from this
+    // site. Sec-Fetch-Site is set by the browser itself and a page cannot change it; a
+    // foreign null (sandboxed iframe, data: page) arrives as cross-site and is refused.
+    if (origin === "null") return request.headers["sec-fetch-site"] === "same-origin";
     if (!origin || !request.headers.host) return false;
+    if (publicOrigin && origin.toLowerCase() === publicOrigin) return true;
     var parsed = url.parse(origin);
     if (!parsed.hostname || !parsed.host || parsed.host.toLowerCase() !== request.headers.host.toLowerCase()) {
       return false;
     }
-    return cookieSecure === false
-      ? parsed.protocol === "http:" || parsed.protocol === "https:"
-      : parsed.protocol === "https:";
+    // Secure cookies only exist on an HTTPS site, so an https:// origin on this host is
+    // the site itself, also behind a proxy that ends HTTPS.
+    if (cookieSecure !== false) return parsed.protocol === "https:";
+    // Without them (local development) the scheme must be the one this server was reached by.
+    var forwardedProto = String(request.headers["x-forwarded-proto"] || "").split(",")[0].trim().toLowerCase();
+    var encrypted = Boolean(request.socket && request.socket.encrypted);
+    return parsed.protocol === (encrypted || forwardedProto === "https" ? "https:" : "http:");
   }
 };
