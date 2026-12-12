@@ -1385,7 +1385,9 @@ body[data-page="map"] .filter-bar {
   width: 44px;
   padding: 0;
 }
-.chips-next[hidden] { display: none; }
+.chips-next[hidden],
+.filter-divider[hidden],
+body[data-page="map"] [data-open-filters][hidden] { display: none; }
 
 /* ---------------------------------------------------------------- the list */
 body[data-page="map"] .sidebar {

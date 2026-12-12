@@ -4,16 +4,17 @@
 -- Safety: it stops instead of dropping that table if it already holds rows.
 
 do $$
+declare
+  has_rows boolean;
 begin
   if to_regclass('public.parks') is not null
      and not exists (select 1 from information_schema.columns
-                     where table_schema = 'public' and table_name = 'parks' and column_name = 'seed_key')
-     and exists (select 1 from public.parks) then
-    raise exception 'public.parks already has rows; export them before running this migration';
-  end if;
-  if to_regclass('public.parks') is not null
-     and not exists (select 1 from information_schema.columns
                      where table_schema = 'public' and table_name = 'parks' and column_name = 'seed_key') then
+    -- dynamic SQL: a plain "select from public.parks" fails to compile when the table is missing
+    execute 'select exists (select 1 from public.parks)' into has_rows;
+    if has_rows then
+      raise exception 'public.parks already has rows; export them before running this migration';
+    end if;
     drop table public.parks;
   end if;
 end $$;

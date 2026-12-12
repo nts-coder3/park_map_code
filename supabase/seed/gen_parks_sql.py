@@ -28,8 +28,12 @@ def b(v):
     f = n(t)
     if f is None: raise ValueError('bad flag %r' % v)
     return f > 0          # some sources store a count (2.0 = two grills)
+PLACEHOLDER = {'<null>', 'null', 'none', 'n/a', 'nan', '-', '?'}
+def filled(v):
+    t = s(v)
+    return bool(t) and t.lower() not in PLACEHOLDER
 def complete(r):
-    return all(s(r[k]) for k in ['city','park_location_id','park_name','park_category','address']) and n(r['latitude']) is not None and n(r['longitude']) is not None
+    return all(filled(r[k]) for k in ['city','park_location_id','park_name','park_category','address']) and n(r['latitude']) is not None and n(r['longitude']) is not None
 C = [r for r in R if complete(r)]
 occ = collections.Counter(); out = []
 for r in C:
@@ -40,6 +44,7 @@ def q(v):
     if isinstance(v, bool): return 'true' if v else 'false'
     if isinstance(v, (int, float)): return repr(v)
     return "'" + str(v).replace("'", "''") + "'"
+HIDDEN_TYPES = ('median', 'hardscaped area', 'landscaped area', 'non-landscaped greenspace')
 UNPUBLISHED = ('closed', 'future park', 'future park (unsecured)')
 cols = ['seed_key'] + TEXT[:4] + ['latitude','longitude'] + TEXT[4:12] + NUM + ['amenity_asset_count'] + TEXT[12:14] + HAS + ['coordinate_source','coordinate_verified','google_maps_search_url','source_facility_type','address_source','address_status','published']
 # keep column order like the spreadsheet in the table definition
@@ -54,7 +59,9 @@ for r, key in out:
     a = n(r['amenity_asset_count']); v['amenity_asset_count'] = int(a) if a is not None else None
     for c in HAS: v[c] = b(r[c])
     v['coordinate_verified'] = b(r['coordinate_verified'])
-    v['published'] = (s(r['status']) or '').lower() not in UNPUBLISHED
+    # Street medians and paved/landscaped strips are kept but hidden (Herdy, 12 Dec); switch on in the admin if wanted.
+    v['published'] = ((s(r['status']) or '').lower() not in UNPUBLISHED
+                      and (s(r['source_facility_type']) or '').lower() not in HIDDEN_TYPES)
     lines.append('(' + ', '.join(q(v[c]) for c in ['seed_key'] + order + ['published']) + ')')
 has_cols = ''.join('  %s boolean,\n' % h for h in HAS)
 mig = f"""-- Bay Area Parks: the parks table in the format of Bay_Area_Park_Data_6.1.xlsx ("All Parks" tab).
@@ -63,16 +70,17 @@ mig = f"""-- Bay Area Parks: the parks table in the format of Bay_Area_Park_Data
 -- Safety: it stops instead of dropping that table if it already holds rows.
 
 do $$
+declare
+  has_rows boolean;
 begin
   if to_regclass('public.parks') is not null
      and not exists (select 1 from information_schema.columns
-                     where table_schema = 'public' and table_name = 'parks' and column_name = 'seed_key')
-     and exists (select 1 from public.parks) then
-    raise exception 'public.parks already has rows; export them before running this migration';
-  end if;
-  if to_regclass('public.parks') is not null
-     and not exists (select 1 from information_schema.columns
                      where table_schema = 'public' and table_name = 'parks' and column_name = 'seed_key') then
+    -- dynamic SQL: a plain "select from public.parks" fails to compile when the table is missing
+    execute 'select exists (select 1 from public.parks)' into has_rows;
+    if has_rows then
+      raise exception 'public.parks already has rows; export them before running this migration';
+    end if;
     drop table public.parks;
   end if;
 end $$;
@@ -146,8 +154,9 @@ create policy "Anyone can read published parks"
   using (published is true);
 """
 seed = ("-- Bay Area Parks seed: the %d COMPLETE rows of Bay_Area_Park_Data_6.1.xlsx (All Parks tab).\n"
-        "-- Complete = city, park_location_id, park_name, park_category, address, latitude and longitude all filled.\n"
-        "-- Left out: %d rows with no address (listed in the workbook's QA Audit tab).\n"
+        "-- Complete = city, park_location_id, park_name, park_category, address, latitude and longitude all filled (a placeholder such as <Null> counts as empty).\n"
+        "-- Left out: %d rows: no address (listed in the workbook's QA Audit tab) or no real name.\n"
+        "-- Hidden (published = false): Closed / Future Park rows, and street medians and paved or landscaped strips (Oakland Median; SF Hardscaped/Landscaped Area, Non-landscaped Greenspace).\n"
         "-- Run AFTER supabase/migrations/20261212000000_parks_from_spreadsheet.sql. Safe to run again (upsert on seed_key).\n"
         "-- Per city: %s\n\n"
         "begin;\n\ninsert into public.parks (%s)\nvalues\n%s\non conflict (seed_key) do update set\n%s;\n\ncommit;\n") % (

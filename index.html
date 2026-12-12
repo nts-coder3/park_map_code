@@ -77,7 +77,7 @@
         <button class="search-button" type="submit" aria-label="Show matching parks">
           <svg aria-hidden="true" focusable="false"><use href="#i-search"/></svg>
         </button>
-        <button class="filters-icon-button" type="button" data-open-filters aria-label="Filters" aria-haspopup="dialog">
+        <button class="filters-icon-button" type="button" data-open-filters hidden aria-label="Filters" aria-haspopup="dialog">
           <svg aria-hidden="true" focusable="false"><use href="#i-sliders"/></svg>
           <span class="filters-badge" data-filters-badge hidden></span>
         </button>
@@ -90,14 +90,14 @@
 
   <main class="map-shell" id="main" data-view="list" data-sheet="peek">
     <div class="filter-bar" role="group" aria-label="Quick filters">
-      <button class="filters-button" type="button" data-open-filters aria-haspopup="dialog">
+      <button class="filters-button" type="button" data-open-filters hidden aria-haspopup="dialog">
         <svg aria-hidden="true" focusable="false"><use href="#i-sliders"/></svg>
         <span>Filters</span>
         <span class="filters-badge" data-filters-badge hidden></span>
       </button>
-      <span class="filter-divider" aria-hidden="true"></span>
+      <span class="filter-divider" aria-hidden="true" hidden></span>
       <div class="quick-chips" id="quick-chips"></div>
-      <button class="chips-next" id="chips-next" type="button" aria-label="Show more filters">
+      <button class="chips-next" id="chips-next" type="button" hidden aria-label="Show more filters">
         <svg aria-hidden="true" focusable="false"><use href="#i-right"/></svg>
       </button>
     </div>
@@ -113,7 +113,7 @@
       </div>
       <noscript><p class="noscript-note">The park list and the map need JavaScript. Turn it on in your browser to see them.</p></noscript>
       <div class="results-header">
-        <h1 class="results-count" id="park-count" aria-live="polite">100 parks in the South Bay</h1>
+        <h1 class="results-count" id="park-count" aria-live="polite">Bay Area parks</h1>
         <button class="results-clear" id="results-clear" type="button" hidden>Clear all</button>
         <label class="sort-field" for="sort-order">
           <span class="sr-only">Sort parks</span>
@@ -225,7 +225,7 @@
         </div>
         <div class="filters-footer">
           <button class="filters-clear" type="button" id="filters-clear">Clear all</button>
-          <button class="filters-show" type="button" id="filters-show" data-close-filters>Show 100 parks</button>
+          <button class="filters-show" type="button" id="filters-show" data-close-filters>Show parks</button>
         </div>
       </div>
     </dialog>
@@ -240,6 +240,6 @@
 
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet.markercluster/1.5.3/leaflet.markercluster.min.js" integrity="sha512-TiMWaqipFi2Vqt4ugRzsF8oRoGFlFFuqIi30FFxEPNw58Ov9mOy6LgC05ysfkxwLE0xVeZtmr92wVg9siAFRWA==" crossorigin=""></script>
-  <script src="park-map.js"></script>
+  <script src="park-data.js" data-load="park-map.js"></script>
 </body>
 </html>

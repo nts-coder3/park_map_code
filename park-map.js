@@ -1626,7 +1626,10 @@
 
     const parkIdentityCounts = new Map();
     const parkIds = new Set();
-    const sanitizedParks = realParks.map(function (park) {
+    // The parks kept in the admin (/parks.json, loaded by park-data.js) when there are any;
+    // the built-in parks above otherwise.
+    const parkSource = Array.isArray(window.bayAreaParkList) && window.bayAreaParkList.length ? window.bayAreaParkList : realParks;
+    const sanitizedParks = parkSource.map(function (park) {
       const identity = JSON.stringify([
         park.name || "",
         park.city || "",
@@ -1686,7 +1689,7 @@
     const phoneLayout = () => window.matchMedia("(max-width: 720px)").matches;
     const wideLayout = () => window.matchMedia("(min-width: 1025px)").matches;
     const reducedMotion = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    const plural = (count, word, many) => `${count} ${count === 1 ? word : (many || `${word}s`)}`;
+    const plural = (count, word, many) => `${count.toLocaleString("en-US")} ${count === 1 ? word : (many || `${word}s`)}`;
 
     const TYPE_ICONS = {
       "Children's / Playground Park": "play",
@@ -1811,6 +1814,7 @@
       card.dataset.lng = String(park.lng);
       card.dataset.city = city;
       card.dataset.address = address;
+      card.dataset.website = park.website || "";
       card.dataset.amenities = JSON.stringify(amenities);
       if (sportsFacilities.length > 0) {
         card.dataset.sports = sportsFacilities.join(", ");
@@ -1832,7 +1836,8 @@
       credit.textContent = "\u00A9 OpenStreetMap";
       // the recommended badge goes here, on the image
       cardTop.className = "card-top";
-      media.append(mapThumbnail(Number(park.lat), Number(park.lng), 16), typeLabel, cardTop, credit);
+      // the map picture is drawn the first time the card is shown (see showCards)
+      media.append(typeLabel, cardTop, credit);
 
       body.className = "card-body";
       titleRow.className = "card-title-row";
@@ -1931,13 +1936,32 @@
       const parks = plural(total, "park");
       if (!filtersActive()) {
         const regions = new Set(visibleParks.map((park) => park.region).filter(Boolean));
-        return regions.size === 1 ? `${parks} in the ${[...regions][0]}` : parks;
+        if (regions.size !== 1) return `${parks} across the Bay Area`;
+        const region = [...regions][0];
+        // "the South Bay", "the Peninsula", but "San Francisco"
+        return `${parks} in ${/ Bay$|^Peninsula$/.test(region) ? "the " : ""}${region}`;
       }
+      const onlyCity = filters.city && !activeAmenityTags.size && !filters.query.trim() && !filters.type && !filters.area;
+      if (onlyCity) return `${parks} in ${filters.city}`;
       const onlyAmenity = activeAmenityTags.size === 1 && !filters.query.trim() && !filters.type && !filters.city && !filters.area;
       if (onlyAmenity) return `${parks} with ${withPhrase([...activeAmenityTags][0])}`;
       const onlyArea = filters.area && !activeAmenityTags.size && !filters.query.trim() && !filters.type && !filters.city;
       if (onlyArea) return `${parks} in this map area`;
       return `${parks} match your search`;
+    }
+
+    // The cards of these parks, each with its map picture. A picture is made only when its
+    // card is first shown: with a thousand parks, making them all up front would ask the
+    // tile server for thousands of images nobody sees.
+    function showCards(parks) {
+      return parks.map((park) => {
+        const card = cardsById.get(park.id);
+        if (!card.dataset.thumb) {
+          card.dataset.thumb = "1";
+          card.querySelector(".card-media").prepend(mapThumbnail(Number(park.lat), Number(park.lng), 16));
+        }
+        return card;
+      });
     }
 
     function render(options) {
@@ -1950,7 +1974,7 @@
       pageParks = phoneLayout()
         ? visibleParks.slice(0, phoneLimit)
         : visibleParks.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
-      parkGrid.replaceChildren(...pageParks.map((park) => cardsById.get(park.id)));
+      parkGrid.replaceChildren(...showCards(pageParks));
 
       if (parkCount) parkCount.textContent = countText(total);
       if (emptyState) emptyState.style.display = total === 0 ? "flex" : "none";
@@ -1961,7 +1985,8 @@
       renderAmenityTags();
       renderFilterOptions(total);
 
-      if (selectedParkId && !pageParks.some((park) => park.id === selectedParkId)) {
+      // a park opened from its pin stays open while it still matches, on any list page
+      if (selectedParkId && !visibleParks.some((park) => park.id === selectedParkId)) {
         selectPark(null);
         closeParkDetails({ keepFocus: true });
       }
@@ -2119,8 +2144,9 @@
       filterOptionsBuilt = true;
       const typeCounts = new Map();
       sanitizedParks.forEach((park) => typeCounts.set(park.category, (typeCounts.get(park.category) || 0) + 1));
+      // most parks first; the wireframe lists types with the same count Z to A
       Array.from(typeCounts.entries())
-        .sort((left, right) => right[1] - left[1] || left[0].localeCompare(right[0]))
+        .sort((left, right) => right[1] - left[1] || right[0].localeCompare(left[0]))
         .forEach(([type, count]) => {
           const option = chipButton("option-chip", `${type} · ${count}`, null, TYPE_ICONS[type] || "park");
           option.dataset.type = type;
@@ -2502,13 +2528,19 @@
       window.setTimeout(() => { ignoreMapMoves = false; }, 1200);
     }
 
+    let lastLayerKey = null;
     function updateParkMarkerLayers(fit) {
       if (!markerLayer || !recommendedMarkerLayer) return;
 
+      // Every park that matches gets a pin (grouped where they crowd), not only the 20 on
+      // the list page. Paging the list or sorting it leaves the pins and the view alone.
+      const shown = new Set(visibleParks.map((park) => park.id));
+      const visibleMarkers = parkMarkers.filter(({ park }) => shown.has(park.id));
+      const layerKey = visibleMarkers.map(({ park, card }) => park.id + (card.classList.contains("is-recommended") ? "*" : "")).sort().join(",");
+      if (layerKey === lastLayerKey) return;
+      lastLayerKey = layerKey;
       markerLayer.clearLayers();
       recommendedMarkerLayer.clearLayers();
-      const onPage = new Set(pageParks.map((park) => park.id));
-      const visibleMarkers = parkMarkers.filter(({ park }) => onPage.has(park.id));
       markerLayer.addLayers(visibleMarkers
         .filter(({ card }) => !card.classList.contains("is-recommended"))
         .map(({ marker }) => marker));
@@ -2579,6 +2611,8 @@
         if (button) button.addEventListener("click", clearAllFilters);
       });
       if (clearFiltersButton) clearFiltersButton.addEventListener("click", () => searchInput && searchInput.focus());
+      // Filters needs the script, so its buttons are hidden in the page until now
+      document.querySelectorAll("[data-open-filters], .filter-divider").forEach((element) => { element.hidden = false; });
       document.querySelectorAll("[data-open-filters]").forEach((button) => {
         button.addEventListener("click", () => openFilters(button));
       });
@@ -2752,10 +2786,12 @@
         popupAnchor: [0, -40]
       });
 
-      // The map shows the 20 parks of the page, so there are no clusters; parks drawn on top
-      // of each other share one pin with their count, and a tap on it spreads them out.
+      // Every matching park has a pin; pins that crowd share one with their count (a tap zooms
+      // in, or spreads them out at the closest zoom). chunkedLoading keeps a thousand pins
+      // from holding up the page.
       markerLayer = L.markerClusterGroup({
-        maxClusterRadius: 14,
+        maxClusterRadius: 40,
+        chunkedLoading: true,
         showCoverageOnHover: false,
         spiderfyOnMaxZoom: true,
         iconCreateFunction: (cluster) => {
@@ -2950,6 +2986,15 @@
           if (card.isConnected) revealCard(card);
           if (!parkDetails || (parkDetailsCard === card && !parkDetails.hidden)) return;
           showParkDetails(card, marker.getElement());
+          // on phones the pin and its name stay in sight, above the park's card
+          if (phoneLayout()) {
+            const bottom = parseFloat(mapFrame.style.getPropertyValue("--map-bottom-inset")) || 0;
+            moveMapQuietly(() => parkMap.panInside(marker.getLatLng(), {
+              paddingTopLeft: [130, 70],
+              paddingBottomRight: [130, bottom + 24],
+              animate: !reducedMotion()
+            }));
+          }
         });
         parkMarkers.push({ card, park, marker, recommendationLabel });
 
