@@ -14,8 +14,7 @@ function fakeSupabase(endpoint, options, callback) {
   calls.push({
     endpoint: endpoint,
     key: options.apiKey,
-    accessToken: options.accessToken,
-    authorizationToken: options.authorizationToken
+    accessToken: options.accessToken
   });
   if (endpoint === "/auth/v1/token?grant_type=password") {
     if (options.body.email !== "admin@example.com" || options.body.password !== "valid-password") {
@@ -140,8 +139,8 @@ function getHttpCookie(response, name) {
 
 var config = {
   supabaseUrl: "https://example.supabase.co",
-  supabaseAnonKey: "test-anon-key",
-  supabaseServiceRoleKey: "test-server-only-key",
+  supabasePublishableKey: "sb_publishable_test",
+  supabaseSecretKey: "sb_secret_test",
   cookieSecure: false
 };
 var auth = authModule.createAdminAuth(config, fakeSupabase);
@@ -241,11 +240,12 @@ loginPromise.then(function () {
 }).then(function () {
   assert(calls.some(function (call) {
     return call.endpoint.indexOf("/rest/v1/admin_users?") === 0
-      && call.key === config.supabaseServiceRoleKey
-      && call.authorizationToken === config.supabaseServiceRoleKey;
+      && call.key === config.supabaseSecretKey
+      // The secret key is not a JWT: it goes only in the apikey header.
+      && !call.accessToken;
   }));
   assert(calls.some(function (call) {
-    return call.endpoint === "/auth/v1/user" && call.key === config.supabaseAnonKey;
+    return call.endpoint === "/auth/v1/user" && call.key === config.supabasePublishableKey;
   }));
   assert.strictEqual(authModule.isSameOrigin({
     headers: { origin: "https://parks.example.com", host: "parks.example.com" }
@@ -256,8 +256,8 @@ loginPromise.then(function () {
   var secureCookieResponse = mockResponse();
   var secureAuth = authModule.createAdminAuth({
     supabaseUrl: config.supabaseUrl,
-    supabaseAnonKey: config.supabaseAnonKey,
-    supabaseServiceRoleKey: config.supabaseServiceRoleKey,
+    supabasePublishableKey: config.supabasePublishableKey,
+    supabaseSecretKey: config.supabaseSecretKey,
     cookieSecure: true
   }, fakeSupabase);
   secureAuth.createLoginCsrf(secureCookieResponse);

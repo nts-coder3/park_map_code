@@ -5,6 +5,7 @@ var fs = require("fs");
 var http = require("http");
 var https = require("https");
 var path = require("path");
+var zlib = require("zlib");
 var url = require("url");
 var querystring = require("querystring");
 var authModule = require("./admin-auth");
@@ -45,10 +46,6 @@ var SUBMISSION_WINDOW_MS = 15 * 60 * 1000;
 // a much higher ceiling so that nobody can flood the server with garbage.
 var SUBMISSION_LIMIT = 5;
 var REFUSED_LIMIT = 30;
-// Wrong /admin passwords: 10 per visitor per 15 minutes. After that /admin answers 429
-// (with Retry-After) until the window has passed, so a password cannot be guessed at speed.
-var ADMIN_FAILURE_LIMIT = 10;
-var ADMIN_FAILURE_WINDOW_MS = 15 * 60 * 1000;
 // /admin shows this many applications per page, newest first.
 var ADMIN_PAGE_SIZE = 20;
 
@@ -88,25 +85,35 @@ loadEnvironmentFile(path.join(ROOT, ".env"));
 var config = {
   apiKey: process.env.RESEND_API_KEY,
   from: process.env.RESEND_FROM_EMAIL,
+  // The inbox that receives new suggestions. It is a setting, so no address is written
+  // in the code (the repository is public).
+  reviewEmail: process.env.PARK_REVIEW_EMAIL,
   publicUrl: (process.env.PARK_PUBLIC_URL || "").replace(/\/+$/, ""),
+  // How many proxies (the host's load balancer, a CDN) sit in front of this server.
+  // 0 = none: visitors are told apart by the connection's own address.
+  trustProxy: process.env.TRUST_PROXY ? Number(process.env.TRUST_PROXY) : 0,
   supabaseUrl: (process.env.SUPABASE_URL || "").replace(/\/+$/, ""),
-  supabaseAnonKey: process.env.SUPABASE_ANON_KEY,
-  supabaseServiceRoleKey: process.env.SUPABASE_SERVICE_ROLE_KEY,
+  // Supabase API keys (Project Settings -> API Keys). The publishable key
+  // (sb_publishable_...) is safe in a browser; the secret key (sb_secret_...) bypasses
+  // Row Level Security, so it stays on this server only.
+  supabasePublishableKey: process.env.SUPABASE_PUBLISHABLE_KEY,
+  supabaseSecretKey: process.env.SUPABASE_SECRET_KEY,
   cookieSecure: process.env.PARK_COOKIE_SECURE !== "false"
 };
 
 function requireConfiguration(settings) {
   settings = settings || config;
   var missing = [];
-  var supabaseUrl = url.parse(config.supabaseUrl);
-  if (!config.apiKey) missing.push("RESEND_API_KEY");
-  if (!config.from || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(config.from)) missing.push("RESEND_FROM_EMAIL");
+  var supabaseUrl = url.parse(settings.supabaseUrl || "");
+  if (!settings.apiKey) missing.push("RESEND_API_KEY");
+  if (!settings.from || !EMAIL_PATTERN.test(settings.from)) missing.push("RESEND_FROM_EMAIL");
+  if (!settings.reviewEmail || !EMAIL_PATTERN.test(settings.reviewEmail)) missing.push("PARK_REVIEW_EMAIL");
   if (supabaseUrl.protocol !== "https:" || !supabaseUrl.hostname || supabaseUrl.auth
     || supabaseUrl.search || supabaseUrl.hash || (supabaseUrl.pathname && supabaseUrl.pathname !== "/")) {
     missing.push("SUPABASE_URL (HTTPS project URL)");
   }
-  if (!config.supabaseAnonKey) missing.push("SUPABASE_ANON_KEY");
-  if (!config.supabaseServiceRoleKey) missing.push("SUPABASE_SERVICE_ROLE_KEY");
+  if (!settings.supabasePublishableKey) missing.push("SUPABASE_PUBLISHABLE_KEY");
+  if (!settings.supabaseSecretKey) missing.push("SUPABASE_SECRET_KEY");
   if (typeof process.env.PARK_COOKIE_SECURE !== "undefined"
     && process.env.PARK_COOKIE_SECURE !== "true" && process.env.PARK_COOKIE_SECURE !== "false") {
     missing.push("PARK_COOKIE_SECURE (true or false)");
@@ -263,36 +270,12 @@ function visitorAddress(request, app) {
   return hops[hops.length - app.trustProxy] || connectionAddress;
 }
 
-// The browser tells us where a form post came from. With "Referrer-Policy:
-// no-referrer" it sends Origin: null even from our own page, so the Origin header
-// alone cannot tell our page from another site's; Sec-Fetch-Site can: the browser
-// sets it itself and a page cannot change it. A foreign "null" (sandboxed iframe,
-// data: page) arrives with cross-site and is refused.
-function isSameOriginPost(request, app) {
-  var host = String(request.headers.host || "").toLowerCase();
-  var forwardedProto = String(request.headers["x-forwarded-proto"] || "").split(",")[0].trim().toLowerCase();
-  var scheme = request.socket.encrypted || forwardedProto === "https" ? "https" : "http";
-  var ownOrigins = [scheme + "://" + host];
-  if (app.publicOrigin) ownOrigins.push(app.publicOrigin);
-
-  var origin = request.headers.origin;
-  if (typeof origin === "string" && origin !== "null") {
-    return ownOrigins.indexOf(origin.toLowerCase()) !== -1;
-  }
-  return request.headers["sec-fetch-site"] === "same-origin";
-}
-
 function sendJson(response, statusCode, data) {
   response.writeHead(statusCode, {
     "Content-Type": "application/json; charset=utf-8",
     "Cache-Control": "no-store"
   });
   response.end(JSON.stringify(data));
-}
-
-function hasContentType(request, expectedType) {
-  var contentType = String(request.headers["content-type"] || "").split(";")[0].trim().toLowerCase();
-  return contentType === expectedType;
 }
 
 function escapeHtml(value) {
@@ -339,6 +322,21 @@ function readRequestBody(request, limit, callback) {
   request.on("error", function (error) {
     finish(error);
   });
+}
+
+// Problems the applicant can fix. Their message is shown to them as it is; any
+// other error is logged and the applicant sees a generic message.
+class ValidationError extends Error {
+  constructor(message) {
+    super(message);
+    this.name = "ValidationError";
+  }
+}
+
+// Linear check with no repeated group: the old pattern, a group repeated once per
+// four characters, ran V8's regex engine out of stack at about 3.3 MB of photo.
+function isBase64(data) {
+  return data.length % 4 === 0 && /^[A-Za-z0-9+/]*={0,2}$/.test(data);
 }
 
 function validateImages(images) {
@@ -565,12 +563,28 @@ function notifyReviewTeam(application, app, callback) {
   deliverEmail(app, createReviewEmail(application, app), callback);
 }
 
-function renderAdminPage(applications, csrfToken) {
-  var cards = applications.slice().reverse().map(function (application) {
-    var images = application.images.map(function (image) {
-      return '<a href="data:' + escapeHtml(image.type) + ";base64," + escapeHtml(image.data)
-        + '" target="_blank" rel="noopener"><img class="application-image" src="data:' + escapeHtml(image.type)
-        + ";base64," + escapeHtml(image.data) + '" alt="' + escapeHtml(image.name) + '"></a>';
+// The page of /admin that `requested` names (?page=2), kept between 1 and the last page.
+function adminPageNumber(requested, total) {
+  var pageCount = Math.max(1, Math.ceil(total / ADMIN_PAGE_SIZE));
+  var page = Math.floor(Number(requested));
+  return Number.isFinite(page) ? Math.min(Math.max(page, 1), pageCount) : 1;
+}
+
+function adminListUrl(page) {
+  return page > 1 ? "/admin?page=" + page : "/admin";
+}
+
+// /admin, newest first, ADMIN_PAGE_SIZE applications per page.
+function renderAdminPage(applications, requestedPage, csrfToken) {
+  var page = adminPageNumber(requestedPage, applications.length);
+  var pageCount = Math.max(1, Math.ceil(applications.length / ADMIN_PAGE_SIZE));
+  var shown = applications.slice().reverse().slice((page - 1) * ADMIN_PAGE_SIZE, page * ADMIN_PAGE_SIZE);
+  var decisionQuery = page > 1 ? "?page=" + page : "";
+  var cards = shown.map(function (application) {
+    var images = application.images.map(function (image, index) {
+      var photoUrl = "/admin/applications/" + escapeHtml(application.id) + "/photos/" + index;
+      return '<a href="' + photoUrl + '" target="_blank" rel="noopener"><img class="application-image" src="'
+        + photoUrl + '" loading="lazy" alt="' + escapeHtml(image.name) + '"></a>';
     }).join("");
     var location = application.address
       ? "<p><strong>Address:</strong> " + escapeHtml(application.address) + "</p>"
@@ -584,7 +598,7 @@ function renderAdminPage(applications, csrfToken) {
       location += "<p><strong>Amenities:</strong> " + amenities.map(escapeHtml).join(", ") + "</p>";
     }
     var decision = application.status === "pending"
-      ? '<form class="decision-actions" method="post" action="/admin/applications/' + escapeHtml(application.id) + '/decision">'
+      ? '<form class="decision-actions" method="post" action="/admin/applications/' + escapeHtml(application.id) + "/decision" + decisionQuery + '">'
         + '<input type="hidden" name="csrfToken" value="' + escapeHtml(csrfToken) + '">'
         + '<button class="approve-button" name="decision" value="approved" type="submit">Approve</button>'
         + '<button class="decline-button" name="decision" value="rejected" type="submit">Decline</button></form>'
@@ -626,13 +640,38 @@ function renderAdminPage(applications, csrfToken) {
     + ".approve-button{background:#315c43}.decline-button{background:#934b38}.decision-result{font-weight:700}"
     + ".notice{padding:10px;border-radius:8px;background:#f8faf5}.notice--error{background:#fff2ed;color:#843d29}"
     + ".empty{padding:30px;border:1px dashed #cbd5c8;border-radius:12px;color:#68776c;text-align:center}"
+    + ".pager{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:18px 0}"
+    + ".pager a{display:inline-flex;align-items:center;min-height:44px;padding:0 14px;border:1px solid #cbd5c8;border-radius:9px;color:#1b4a37;font-weight:700;text-decoration:none}"
+    + ".pager span{color:#4f5e53}"
     + ".logout-form{float:right;margin-top:8px}.logout-form button{padding:9px 13px;border:1px solid #cbd5c8;border-radius:8px;background:#fff;color:#20352b;cursor:pointer}"
     + "</style></head><body><header><form class=\"logout-form\" method=\"post\" action=\"/admin/logout\">"
     + '<input type="hidden" name="csrfToken" value="' + escapeHtml(csrfToken) + '">'
     + '<button type="submit">Sign out</button></form><h1>Park application review</h1></header><main>'
+    + pager
     + (cards || '<p class="empty">There are no applications yet.</p>')
     + pager
     + "</main></body></html>";
+}
+
+// The decision forms are posted by a browser, so an error comes back as a page with a
+// way back to the list. A request that does not ask for HTML (a script) still gets JSON.
+function sendDecisionError(request, response, statusCode, message, page) {
+  if (!/text\/html/i.test(String(request.headers.accept || ""))) {
+    sendJson(response, statusCode, { error: message });
+    return;
+  }
+  var body = "<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"UTF-8\">"
+    + '<meta name="viewport" content="width=device-width, initial-scale=1"><title>Decision not recorded | Bay Area Parks</title>'
+    + "<style>body{margin:0;background:#f4f6ef;color:#20352b;font:15px/1.5 'Segoe UI',Arial,sans-serif}"
+    + "main{max-width:640px;margin:48px auto;padding:0 20px}h1{font-family:Georgia,'Times New Roman',serif}"
+    + "a{color:#1b4a37;font-weight:700}</style></head><body><main><h1>The decision was not recorded</h1><p>"
+    + escapeHtml(message) + '</p><p><a href="' + adminListUrl(page) + '">Back to the applications</a></p></main></body></html>';
+  response.writeHead(statusCode, {
+    "Content-Type": "text/html; charset=utf-8",
+    "Content-Length": Buffer.byteLength(body),
+    "Cache-Control": "no-store"
+  });
+  response.end(body);
 }
 
 function renderAdminLogin(csrfToken, message) {
@@ -655,8 +694,9 @@ function renderAdminLogin(csrfToken, message) {
     + '<button type="submit">Sign in</button></form></main></body></html>';
 }
 
-function handleApplicationSubmission(request, response) {
-  if (!withinSubmissionLimit(request)) {
+function handleApplicationSubmission(request, response, app) {
+  var visitor = visitorAddress(request, app);
+  function refuseTooMany() {
     sendJson(response, 429, { error: "Too many applications from this connection. Please try again later." });
   }
 
@@ -723,60 +763,79 @@ function handleApplicationSubmission(request, response) {
   });
 }
 
-function handleDecision(response, applicationId, form) {
+// The caller has checked the signed-in administrator, the origin and the form's
+// CSRF token, and read the form.
+function handleDecision(request, response, applicationId, app, page, form) {
   var decision = form.decision;
   if (decision !== "approved" && decision !== "rejected") {
-    sendJson(response, 400, { error: "Choose approve or decline." });
+    sendDecisionError(request, response, 400, "Choose approve or decline.", page);
     return;
   }
 
-  var applications;
+  // One checked step: an application is decided once, and only while it is pending.
+  // The decision is written first and the email sent afterwards, so a second click
+  // that arrives while the email is on its way finds the application decided and is
+  // refused, instead of emailing the applicant again (maybe with the other answer).
+  var decidedAt = new Date().toISOString();
+  var applicant;
+  var refusal;
   try {
-    applications = readApplications();
+    app.store.update(function (applications) {
+      var record = findApplication(applications, applicationId);
+      if (!record) {
+        refusal = { status: 404, error: "That application could not be found." };
+        return { save: false };
+      }
+      if (record.status !== "pending") {
+        refusal = { status: 409, error: "A decision has already been recorded for this application." };
+        return { save: false };
+      }
+      record.status = decision;
+      record.decidedAt = decidedAt;
+      applicant = { email: record.email, parkName: record.parkName };
+    });
   } catch (error) {
-    console.error("Could not load park applications:", error.message);
-    sendJson(response, 500, { error: "Application records could not be loaded." });
+    console.error("Could not save the application decision:", error.message);
+    sendDecisionError(request, response, 500, "The application could not be saved. Please try again later.", page);
     return;
   }
-  var application = applications.find(function (record) { return record.id === applicationId; });
-  if (!application) {
-    sendJson(response, 404, { error: "That application could not be found." });
-    return;
-  }
-  if (application.status !== "pending") {
-    sendJson(response, 409, { error: "A decision has already been recorded for this application." });
+  if (refusal) {
+    sendDecisionError(request, response, refusal.status, refusal.error, page);
     return;
   }
 
   var accepted = decision === "approved";
   var subject = accepted ? "Your park application was accepted" : "An update on your park application";
   var decisionText = accepted
-    ? 'Good news! Your suggestion for "' + application.parkName + '" has been accepted for the Bay Area Parks guide.'
-    : 'Thank you for suggesting "' + application.parkName + '". It was not accepted for the Bay Area Parks guide at this time.';
-  sendResendEmail({
-    from: config.from,
-    to: [application.email],
+    ? 'Good news! Your suggestion for "' + applicant.parkName + '" has been accepted for the Bay Area Parks guide.'
+    : 'Thank you for suggesting "' + applicant.parkName + '". It was not accepted for the Bay Area Parks guide at this time.';
+  deliverEmail(app, {
+    from: app.from,
+    to: [applicant.email],
     subject: subject,
     text: decisionText,
     html: "<p>" + escapeHtml(decisionText) + "</p><p>Thank you for helping people find places to enjoy the outdoors.</p>"
   }, function (emailError) {
-    if (emailError) {
-      console.error("Could not send a decision email for application " + application.id + ".");
-      sendJson(response, 502, { error: "The decision email could not be sent. No decision was recorded; please try again." });
+    if (!emailError) {
+      response.writeHead(303, { Location: adminListUrl(page), "Cache-Control": "no-store" });
+      response.end();
       return;
     }
 
-    application.status = decision;
-    application.decidedAt = new Date().toISOString();
+    console.error("Could not send a decision email for application " + applicationId + ".");
+    // Nothing reached the applicant: open the application again so the admin can
+    // try again, unless something else has changed it since.
     try {
-      writeApplications(applications);
+      app.store.update(function (applications) {
+        var record = findApplication(applications, applicationId);
+        if (!record || record.status !== decision || record.decidedAt !== decidedAt) return { save: false };
+        record.status = "pending";
+        delete record.decidedAt;
+      });
     } catch (error) {
-      console.error("Could not save the application decision:", error.message);
-      sendJson(response, 500, { error: "The email was sent, but the decision could not be saved. Contact the site administrator." });
-      return;
+      console.error("Could not reopen application " + applicationId + " after a failed decision email:", error.message);
     }
-    response.writeHead(303, { Location: "/admin", "Cache-Control": "no-store" });
-    response.end();
+    sendDecisionError(request, response, 502, "The decision email could not be sent. No decision was recorded; please try again.", page);
   });
 }
 
@@ -786,11 +845,162 @@ function setSecurityHeaders(response) {
   response.setHeader("Referrer-Policy", "no-referrer");
 }
 
+// The URL parser needs a base to resolve a request path against. It is never contacted.
+var PATH_BASE = "http://site.invalid";
+
+// The parsed address of the request (its path and query), or null when the request line
+// is not a usable address. A path that starts with // stays a path, not a host.
+function parseRequestUrl(request) {
+  if (String(request.url).charAt(0) !== "/") return null;
+  try {
+    return new URL(PATH_BASE + request.url);
+  } catch (error) {
+    return null;
+  }
+}
+
+function mediaType(contentType) {
+  return String(contentType || "").split(";")[0].trim().toLowerCase();
+}
+
+function originOf(address) {
+  try {
+    return address ? new URL(address).origin : "";
+  } catch (error) {
+    return "";
+  }
+}
+
+function acceptsGzip(acceptEncoding) {
+  return String(acceptEncoding || "").split(",").some(function (item) {
+    var parts = item.split(";");
+    if (parts[0].trim().toLowerCase() !== "gzip") return false;
+    var quality = /^\s*q\s*=\s*([0-9.]+)\s*$/i.exec(parts[1] || "");
+    return !quality || Number(quality[1]) > 0;
+  });
+}
+
+function etagMatches(ifNoneMatch, etag) {
+  if (!ifNoneMatch) return false;
+  return String(ifNoneMatch).split(",").some(function (candidate) {
+    candidate = candidate.trim();
+    return candidate === "*" || candidate.replace(/^W\//, "") === etag;
+  });
+}
+
+// The site's own files, read once and read again only when the file changes: the
+// bytes, a gzip copy (browsers get that one when they accept it) and an ETag for
+// each, so a returning visitor is told "unchanged" instead of downloading it again.
+var staticFiles = new Map();
+function loadStaticFile(filename) {
+  var fullPath = path.join(ROOT, filename);
+  var stat = fs.statSync(fullPath);
+  var cached = staticFiles.get(filename);
+  if (cached && cached.mtimeMs === stat.mtimeMs && cached.size === stat.size) return cached;
+
+  var body = fs.readFileSync(fullPath);
+  var hash = crypto.createHash("sha1").update(body).digest("hex").slice(0, 20);
+  cached = {
+    mtimeMs: stat.mtimeMs,
+    size: stat.size,
+    body: body,
+    gzip: body.length > 1024 ? zlib.gzipSync(body, { level: 9 }) : null,
+    etag: '"' + hash + '"',
+    gzipEtag: '"' + hash + '-gzip"'
+  };
+  staticFiles.set(filename, cached);
+  return cached;
+}
+
+function sendStaticFile(request, response, filename, contentType, extraHeaders, missingMessage) {
+  var file;
+  try {
+    file = loadStaticFile(filename);
+  } catch (error) {
+    response.writeHead(404, { "Content-Type": "text/plain; charset=utf-8" });
+    response.end(missingMessage);
+    return;
+  }
+
+  var zipped = Boolean(file.gzip) && acceptsGzip(request.headers["accept-encoding"]);
+  var body = zipped ? file.gzip : file.body;
+  var etag = zipped ? file.gzipEtag : file.etag;
+  var headers = Object.assign({
+    "Cache-Control": "no-cache",
+    "ETag": etag,
+    "Vary": "Accept-Encoding"
+  }, extraHeaders);
+
+  if (etagMatches(request.headers["if-none-match"], etag)) {
+    response.writeHead(304, headers);
+    response.end();
+    return;
+  }
+  if (zipped) headers["Content-Encoding"] = "gzip";
+  headers["Content-Type"] = contentType;
+  headers["Content-Length"] = body.length;
+  response.writeHead(200, headers);
+  response.end(body);
+}
+
+// The styled 404 page for browsers; plain text for everything that is not a page request.
+function sendNotFound(response, method) {
+  if (method === "GET") {
+    try {
+      var page = loadStaticFile("404.html");
+      response.writeHead(404, {
+        "Content-Type": "text/html; charset=utf-8",
+        "Content-Length": page.body.length,
+        "Cache-Control": "no-cache",
+        "X-Robots-Tag": "noindex"
+      });
+      response.end(page.body);
+      return;
+    } catch (error) {
+      // no 404.html next to the server: fall back to the plain answer below
+    }
+  }
+  response.writeHead(404, { "Content-Type": "text/plain; charset=utf-8" });
+  response.end("Not found.");
+}
+
+function sendText(response, contentType, text) {
+  response.writeHead(200, {
+    "Content-Type": contentType,
+    "Content-Length": Buffer.byteLength(text),
+    "Cache-Control": "no-cache"
+  });
+  response.end(text);
+}
+
+function robotsText(app) {
+  return "User-agent: *\nDisallow: /admin\nDisallow: /api/\n"
+    + (app.publicUrl ? "Sitemap: " + app.publicUrl + "/sitemap.xml\n" : "");
+}
+
+function sitemapXml(app) {
+  return '<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
+    + SITEMAP_PAGES.map(function (page) {
+      return "  <url><loc>" + escapeHtml(app.publicUrl + page) + "</loc></url>\n";
+    }).join("")
+    + "</urlset>\n";
+}
+
+// "/parks", "/PARKS.HTML" and "/parks.html/" are all meant for /parks.html.
+function pageRedirectTarget(pathname) {
+  var key = pathname.toLowerCase().replace(/\/+$/, "");
+  var target = PAGE_ALIASES[key] || (key !== "/index.html" && PAGES[key] ? key : "");
+  return target && target !== pathname ? target : "";
+}
+
 function setAdminPageHeaders(response) {
   response.setHeader("Content-Type", "text/html; charset=utf-8");
   response.setHeader("Cache-Control", "no-store");
   response.setHeader("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; "
-    + "form-action 'self'; base-uri 'none'; frame-ancestors 'none'; img-src data:");
+    + "form-action 'self'; base-uri 'none'; frame-ancestors 'none'; img-src 'self'");
+  // Forms on these pages post back to this site; "same-origin" lets the browser send
+  // the Origin header with them and still sends nothing to other sites.
+  response.setHeader("Referrer-Policy", "same-origin");
 }
 
 function respondWithLoginError(response, auth, statusCode, message) {
@@ -810,26 +1020,67 @@ function parseFormBody(request, limit, callback) {
   });
 }
 
+// One saved photo of an application, for a signed-in administrator only.
+function sendAdminPhoto(response, app, applicationId, index) {
+  var photo = null;
+  try {
+    var record = findApplication(app.store.read(), applicationId);
+    photo = record ? app.store.photo(record, index) : null;
+  } catch (error) {
+    console.error("Could not load a park photo:", error.message);
+  }
+  if (!photo) {
+    response.writeHead(404, { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" });
+    response.end("Not found.");
+    return;
+  }
+  response.writeHead(200, {
+    "Content-Type": photo.type,
+    "Content-Length": photo.bytes.length,
+    "Cache-Control": "private, no-store",
+    "Content-Security-Policy": "default-src 'none'; sandbox"
+  });
+  response.end(photo.bytes);
+}
+
 function createServer(options) {
   options = options || {};
-  var serverConfig = options.config || config;
-  var auth = authModule.createAdminAuth(serverConfig, options.supabaseRequest);
-  var getApplicationRecords = options.readApplications || readApplications;
+  var app = Object.assign({}, config, options.config);
+  app.store = createApplicationStore(options.applicationsFile || APPLICATIONS_FILE);
+  app.sendEmail = options.sendEmail || sendResendEmail;
+  app.acceptedLimiter = createRateLimiter(SUBMISSION_LIMIT, SUBMISSION_WINDOW_MS);
+  app.refusedLimiter = createRateLimiter(REFUSED_LIMIT, SUBMISSION_WINDOW_MS);
+  app.publicOrigin = originOf(app.publicUrl);
+  // Supabase Auth signs administrators in; its own limiter counts sign-in attempts per
+  // visitor (the proxy-aware address, like the submission limits).
+  var auth = authModule.createAdminAuth(app, options.supabaseRequest, function (request) {
+    return visitorAddress(request, app);
+  });
 
   return http.createServer(function (request, response) {
     setSecurityHeaders(response);
-    var pathname = url.parse(request.url).pathname;
+    // HEAD is answered like GET; Node leaves the body out.
+    var method = request.method === "HEAD" ? "GET" : request.method;
+    var requestUrl = parseRequestUrl(request);
+    if (requestUrl === null) {
+      sendNotFound(response, method);
+      return;
+    }
+    var pathname = requestUrl.pathname;
+    if (pathname === "/admin" || pathname.indexOf("/admin/") === 0 || pathname.indexOf("/api/") === 0) {
+      response.setHeader("X-Robots-Tag", "noindex, nofollow");
+    }
 
-    if (request.method === "POST" && pathname === "/api/applications") {
-      if (!hasContentType(request, "application/json")) {
+    if (method === "POST" && pathname === "/api/applications") {
+      if (mediaType(request.headers["content-type"]) !== "application/json") {
         sendJson(response, 415, { error: "Applications must be submitted as JSON." });
         return;
       }
-      handleApplicationSubmission(request, response);
+      handleApplicationSubmission(request, response, app);
       return;
     }
 
-    if (request.method === "GET" && pathname === "/admin/login") {
+    if (method === "GET" && pathname === "/admin/login") {
       var loginCsrfToken = auth.createLoginCsrf(response);
       setAdminPageHeaders(response);
       response.writeHead(200);
@@ -837,14 +1088,14 @@ function createServer(options) {
       return;
     }
 
-    if (request.method === "POST" && pathname === "/admin/login") {
-      if (!authModule.isSameOrigin(request, serverConfig.cookieSecure !== false)) {
+    if (method === "POST" && pathname === "/admin/login") {
+      if (!authModule.isSameOrigin(request, app.cookieSecure !== false, app.publicOrigin)) {
         request.resume();
         response.writeHead(403, { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" });
         response.end("The sign-in request origin could not be verified.");
         return;
       }
-      if (!hasContentType(request, "application/x-www-form-urlencoded")) {
+      if (mediaType(request.headers["content-type"]) !== "application/x-www-form-urlencoded") {
         request.resume();
         response.writeHead(415, { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" });
         response.end("The sign-in request format is invalid.");
@@ -873,14 +1124,14 @@ function createServer(options) {
       return;
     }
 
-    if (request.method === "GET" && pathname === "/admin") {
+    if (method === "GET" && pathname === "/admin") {
       auth.requireAdmin(request, response, function (authError, authenticated) {
         if (authError) return;
         try {
-          var applications = getApplicationRecords();
+          var applications = app.store.read();
           setAdminPageHeaders(response);
           response.writeHead(200);
-          response.end(renderAdminPage(applications, authenticated.session.csrfToken));
+          response.end(renderAdminPage(applications, requestUrl.searchParams.get("page"), authenticated.session.csrfToken));
         } catch (error) {
           console.error("Could not load park applications:", error.message);
           response.writeHead(500, { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" });
@@ -890,11 +1141,11 @@ function createServer(options) {
       return;
     }
 
-    if (request.method === "POST" && pathname === "/admin/logout") {
+    if (method === "POST" && pathname === "/admin/logout") {
       auth.requireAuth(request, response, function (authError, authenticated) {
         if (authError) return;
-        if (!authModule.isSameOrigin(request, serverConfig.cookieSecure !== false)
-          || !hasContentType(request, "application/x-www-form-urlencoded")) {
+        if (!authModule.isSameOrigin(request, app.cookieSecure !== false, app.publicOrigin)
+          || mediaType(request.headers["content-type"]) !== "application/x-www-form-urlencoded") {
           request.resume();
           response.writeHead(403, { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" });
           response.end("The sign-out request could not be verified.");
@@ -919,49 +1170,41 @@ function createServer(options) {
       return;
     }
 
-    var decisionMatch = pathname.match(/^\/admin\/applications\/([a-f0-9]{32})\/decision$/);
-    if (request.method === "POST" && decisionMatch) {
-      auth.requireAdmin(request, response, function (authError, authenticated) {
+    var photoMatch = pathname.match(/^\/admin\/applications\/([a-f0-9]{32})\/photos\/(\d{1,2})$/);
+    if (method === "GET" && photoMatch) {
+      auth.requireAdmin(request, response, function (authError) {
         if (authError) return;
-        if (!hasContentType(request, "application/x-www-form-urlencoded")) {
-          request.resume();
-          sendJson(response, 415, { error: "The decision request format is invalid." });
-          return;
-        }
-        if (!authModule.isSameOrigin(request, serverConfig.cookieSecure !== false)) {
-          request.resume();
-          sendJson(response, 403, { error: "The review request origin could not be verified." });
-          return;
-        }
-        parseFormBody(request, 1024, function (bodyError, form) {
-          if (bodyError) {
-            sendJson(response, 413, { error: "The decision request is too large." });
-            return;
-          }
-          if (!auth.checkCsrf(authenticated.session, form.csrfToken)) {
-            sendJson(response, 403, { error: "The review request could not be verified." });
-            return;
-          }
-          handleDecision(response, decisionMatch[1], form);
-        });
+        sendAdminPhoto(response, app, photoMatch[1], Number(photoMatch[2]));
       });
       return;
     }
 
-    var staticAsset = STATIC_ASSETS[pathname];
-    if (request.method === "GET" && staticAsset) {
-      fs.readFile(path.join(ROOT, staticAsset.filename), function (error, content) {
-        if (error) {
-          response.writeHead(404, { "Content-Type": "text/plain; charset=utf-8" });
-          response.end("Asset not found.");
+    var decisionMatch = pathname.match(/^\/admin\/applications\/([a-f0-9]{32})\/decision$/);
+    if (method === "POST" && decisionMatch) {
+      var page = adminPageNumber(requestUrl.searchParams.get("page"), Infinity);
+      auth.requireAdmin(request, response, function (authError, authenticated) {
+        if (authError) return;
+        if (mediaType(request.headers["content-type"]) !== "application/x-www-form-urlencoded") {
+          request.resume();
+          sendDecisionError(request, response, 415, "The decision request format is invalid.", page);
           return;
         }
-        response.writeHead(200, {
-          "Content-Type": staticAsset.contentType,
-          "Cache-Control": "no-cache",
-          "Referrer-Policy": "strict-origin-when-cross-origin"
+        if (!authModule.isSameOrigin(request, app.cookieSecure !== false, app.publicOrigin)) {
+          request.resume();
+          sendDecisionError(request, response, 403, "The review request origin could not be verified.", page);
+          return;
+        }
+        parseFormBody(request, 1024, function (bodyError, form) {
+          if (bodyError) {
+            sendDecisionError(request, response, 413, "The decision request is too large.", page);
+            return;
+          }
+          if (!auth.checkCsrf(authenticated.session, form.csrfToken)) {
+            sendDecisionError(request, response, 403, "The review request could not be verified.", page);
+            return;
+          }
+          handleDecision(request, response, decisionMatch[1], app, page, form);
         });
-        response.end(content);
       });
       return;
     }
@@ -976,7 +1219,9 @@ function createServer(options) {
 
     var staticAsset = STATIC_ASSETS[pathname];
     if (method === "GET" && staticAsset) {
-      sendStaticFile(request, response, staticAsset.filename, staticAsset.contentType, {}, "Asset not found.");
+      sendStaticFile(request, response, staticAsset.filename, staticAsset.contentType, {
+        "Referrer-Policy": "strict-origin-when-cross-origin"
+      }, "Asset not found.");
       return;
     }
 
