@@ -18,21 +18,25 @@
         <span>Bay Area Parks</span>
       </div>
       <nav class="main-nav" aria-label="Main navigation">
-        <a class="nav-link active" href="index.html">Explore Map</a>
-        <a class="nav-link" href="parks.html">All Parks</a>
-        <a class="nav-link" href="search.html">Search</a>
+        <div class="mode-switch" role="group" aria-label="Park browsing mode">
+          <button class="nav-link active" type="button" data-mode="explore" aria-pressed="true">Explore</button>
+          <button class="nav-link" type="button" data-mode="parks" aria-pressed="false">All Parks</button>
+          <button class="nav-link" type="button" data-mode="search" aria-pressed="false">Search</button>
+        </div>
         <a class="nav-link" href="application.html">Suggest a Park</a>
       </nav>
     </div>
   </header>
 
-  <main class="map-shell">
-    <aside class="sidebar" aria-label="Park directory">
+  <main class="map-shell" id="app-shell" data-mode="explore">
+    <aside class="sidebar mode-view" id="explore-view" aria-label="Explore Bay Area parks">
       <div class="sidebar-heading">
         <h1>Explore Bay Area Parks</h1>
         <p>Discover parks, amenities, and green spaces across the Bay Area.</p>
       </div>
-
+      <p class="cluster-note">
+        <strong>Map clusters:</strong> numbered circles group nearby parks. Click a cluster to zoom in and show the individual park markers.
+      </p>
       <label class="search-wrap" for="park-search">
         <svg class="search-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true">
           <circle cx="10.8" cy="10.8" r="6.8" stroke="currentColor" stroke-width="1.8"></circle>
@@ -40,7 +44,6 @@
         </svg>
         <input id="park-search" type="search" placeholder="Search parks..." aria-label="Search parks">
       </label>
-
       <div class="filter-stack" aria-label="Park filters">
         <div class="filter-row">
           <label class="select-field" for="city-filter">
@@ -53,12 +56,10 @@
         </div>
         <div class="search-tags" id="search-tags" aria-live="polite"></div>
       </div>
-
       <div class="results-row">
         <strong id="park-count">100 parks</strong>
         <span>to explore</span>
       </div>
-
       <div class="park-grid" id="park-grid" aria-live="polite"></div>
       <div class="empty-state" id="empty-state" role="status">
         <strong>No parks found</strong>
@@ -66,22 +67,112 @@
       </div>
     </aside>
 
-    <div
-      class="sidebar-resizer"
-      id="sidebar-resizer"
-      role="separator"
-      aria-label="Resize park sidebar"
-      aria-orientation="vertical"
-      aria-valuemin="300"
-      aria-valuemax="640"
-      aria-valuenow="400"
-      tabindex="0"
-    ><span aria-hidden="true"></span></div>
+    <div class="sidebar-resizer" id="sidebar-resizer" role="separator" aria-label="Resize park sidebar" aria-orientation="vertical" aria-valuemin="300" aria-valuemax="640" aria-valuenow="400" tabindex="0">
+      <span aria-hidden="true"></span>
+    </div>
 
-    <section class="map-panel" aria-label="Map of Bay Area parks">
+    <section class="page-shell all-parks-shell mode-view" id="parks-view" aria-label="All Bay Area parks" hidden>
+      <section class="hero-band scenic-banner" aria-label="Park directory header">
+        <div class="hero-copy">
+          <h1>Find your next favorite park</h1>
+          <p>Browse all parks in our Bay Area collection and discover the amenities each one offers.</p>
+        </div>
+        <div class="hero-art" aria-hidden="true">
+          <svg viewBox="0 0 440 150">
+            <path d="M0 110 C 90 90, 125 88, 180 106 S 310 96, 440 110 L 440 150 L 0 150 Z" fill="#cfe0c7"/>
+            <path d="M0 120 C 72 108, 110 112, 180 118 S 300 120, 440 124 L 440 150 L 0 150 Z" fill="#b7d1b0"/>
+            <g fill="#4a7d59"><circle cx="80" cy="82" r="18"/><circle cx="105" cy="64" r="16"/><circle cx="128" cy="82" r="17"/><path d="M94 92 L 102 122 L 110 92 Z"/></g>
+            <g fill="#5c8d65"><circle cx="315" cy="78" r="17"/><circle cx="338" cy="60" r="14"/><circle cx="362" cy="76" r="16"/><path d="M330 84 L 341 120 L 347 84 Z"/></g>
+            <g fill="#7aa87a"><circle cx="224" cy="70" r="13"/><circle cx="246" cy="58" r="12"/><circle cx="263" cy="68" r="13"/><path d="M237 76 L 246 112 L 254 76 Z"/></g>
+          </svg>
+        </div>
+      </section>
+      <div class="toolbar all-parks-toolbar" aria-label="Park filters and sort">
+        <label class="search-wrap wide-search" for="directory-search">
+          <svg class="search-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <circle cx="10.8" cy="10.8" r="6.8" stroke="currentColor" stroke-width="1.8"></circle>
+            <path d="m16 16 4.1 4.1" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"></path>
+          </svg>
+          <input id="directory-search" type="search" placeholder="Search for a park by name, city, or amenity..." aria-label="Search all parks">
+        </label>
+        <label class="select-field compact" for="directory-city-filter">
+          <select id="directory-city-filter" aria-label="Filter parks by city"><option value="">All Cities</option></select>
+        </label>
+        <label class="select-field compact" for="directory-amenity-filter">
+          <select id="directory-amenity-filter" aria-label="Filter parks by amenity"><option value="">All Amenities</option></select>
+        </label>
+        <label class="select-field compact" for="sort-order">
+          <select id="sort-order" aria-label="Sort parks">
+            <option value="name-asc">Park Name: A–Z</option>
+            <option value="name-desc">Park Name: Z–A</option>
+            <option value="city-asc">City: A–Z</option>
+            <option value="city-desc">City: Z–A</option>
+            <option value="amenities-desc">Most Amenities</option>
+          </select>
+        </label>
+      </div>
+      <div class="results-row results-row--split">
+        <strong id="directory-count">Loading parks...</strong>
+        <span>found</span>
+      </div>
+      <div class="park-grid all-parks-grid" id="directory-grid" aria-live="polite"></div>
+      <div class="empty-state" id="directory-empty-state" role="status">
+        <strong>No parks found</strong>
+        The park list could not be loaded.
+      </div>
+    </section>
+
+    <section class="page-shell search-shell mode-view" id="search-view" aria-label="Search parks and amenities" hidden>
+      <section class="hero-band scenic-banner compact-scenic" aria-label="Search header">
+        <div class="hero-copy">
+          <h1>Search parks &amp; amenities</h1>
+          <p>Find parks by name, location, or the amenities you're looking for.</p>
+        </div>
+        <div class="hero-art" aria-hidden="true">
+          <svg viewBox="0 0 440 150">
+            <path d="M0 110 C 90 90, 125 88, 180 106 S 310 96, 440 110 L 440 150 L 0 150 Z" fill="#cfe0c7"/>
+            <path d="M0 120 C 72 108, 110 112, 180 118 S 300 120, 440 124 L 440 150 L 0 150 Z" fill="#b7d1b0"/>
+            <g fill="#4a7d59"><circle cx="80" cy="82" r="18"/><circle cx="105" cy="64" r="16"/><circle cx="128" cy="82" r="17"/><path d="M94 92 L 102 122 L 110 92 Z"/></g>
+            <g fill="#5c8d65"><circle cx="315" cy="78" r="17"/><circle cx="338" cy="60" r="14"/><circle cx="362" cy="76" r="16"/><path d="M330 84 L 341 120 L 347 84 Z"/></g>
+          </svg>
+        </div>
+      </section>
+      <div class="search-bar-row">
+        <label class="search-wrap wide-search search-wrap--page" for="search-query">
+          <svg class="search-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <circle cx="10.8" cy="10.8" r="6.8" stroke="currentColor" stroke-width="1.8"></circle>
+            <path d="m16 16 4.1 4.1" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"></path>
+          </svg>
+          <input id="search-query" type="search" placeholder="Search parks, locations, or amenities..." aria-label="Search parks or amenities">
+        </label>
+        <button class="search-button" id="search-submit" type="button">Search</button>
+      </div>
+      <div class="search-layout">
+        <aside class="filter-panel" aria-label="Park filters">
+          <div class="panel-header-row">
+            <h2>Filter by Amenities</h2>
+            <button class="clear-button" id="clear-search-filters" type="button">Clear all</button>
+          </div>
+          <div class="checkbox-list" id="amenity-filters" aria-label="Available amenities"></div>
+          <div class="city-block">
+            <h3>Filter by City</h3>
+            <div class="city-filter-list" id="city-filters" aria-label="Available cities"></div>
+          </div>
+        </aside>
+        <section class="results-panel" aria-live="polite">
+          <div class="panel-header-row panel-header-row--flattened">
+            <strong id="search-count">Loading parks...</strong>
+          </div>
+          <ul id="park-results" class="search-result-list"></ul>
+          <p id="search-empty-state" class="search-empty-state" role="status" hidden></p>
+          <button id="load-more-results" class="load-more-button" type="button" hidden>Load 12 more parks</button>
+        </section>
+      </div>
+    </section>
+
+    <section class="map-panel" id="shared-map" aria-label="Map of Bay Area parks">
       <div id="map-status" class="map-status" role="status" hidden></div>
       <div id="park-map" aria-label="Interactive map showing park locations"></div>
-
       <section class="park-details" id="park-details" aria-labelledby="park-details-title" aria-live="polite" hidden>
         <div class="park-details-heading">
           <h2 id="park-details-title" tabindex="-1"></h2>

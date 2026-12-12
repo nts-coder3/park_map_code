@@ -20,7 +20,7 @@
     });
     imageInput.addEventListener("change", () => imageInput.setCustomValidity(""));
 
-    applicationForm.addEventListener("submit", async (event) => {
+    applicationForm.addEventListener("submit", (event) => {
       event.preventDefault();
 
       const hasAddress = addressInput.value.trim().length > 0;
@@ -71,49 +71,47 @@
       formMessage.hidden = true;
       formMessage.classList.remove("form-message--error");
 
-      try {
-        const images = await Promise.all(selectedImages.map((image) => new Promise((resolve, reject) => {
-          const reader = new FileReader();
-          reader.onload = () => resolve({
-            name: image.name,
-            type: image.type,
-            data: String(reader.result).split(",")[1]
-          });
-          reader.onerror = () => reject(new Error(`Could not read ${image.name}.`));
-          reader.readAsDataURL(image);
-        })));
-        const response = await fetch("/api/applications", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            email: document.getElementById("email").value.trim(),
-            parkName: document.getElementById("park-name").value.trim(),
-            address: addressInput.value.trim(),
-            latitude: latitudeInput.value.trim(),
-            longitude: longitudeInput.value.trim(),
-            amenities: Array.from(applicationForm.querySelectorAll('input[name="amenities"]:checked'))
-              .map((amenity) => amenity.value),
-            otherAmenity: otherAmenityToggle.checked ? otherAmenityInput.value.trim() : "",
-            otherAmenitySelected: otherAmenityToggle.checked,
-            images
-          })
+      Promise.all(selectedImages.map((image) => new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve({
+          name: image.name,
+          type: image.type,
+          data: String(reader.result).split(",")[1]
         });
-        const result = await response.json();
+        reader.onerror = () => reject(new Error("Could not read " + image.name + "."));
+        reader.readAsDataURL(image);
+      }))).then((images) => fetch("/api/applications", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          email: document.getElementById("email").value.trim(),
+          parkName: document.getElementById("park-name").value.trim(),
+          address: addressInput.value.trim(),
+          latitude: latitudeInput.value.trim(),
+          longitude: longitudeInput.value.trim(),
+          amenities: Array.from(applicationForm.querySelectorAll('input[name="amenities"]:checked'))
+            .map((amenity) => amenity.value),
+          otherAmenity: otherAmenityToggle.checked ? otherAmenityInput.value.trim() : "",
+          otherAmenitySelected: otherAmenityToggle.checked,
+          images
+        })
+      }).then((response) => response.json().then((result) => {
         if (!response.ok) {
           throw new Error(result.error || "The application could not be submitted. Please try again.");
         }
-
+        return result;
+      }))).then(() => {
         formMessage.textContent = "Application submitted for review. We’ll email you when a decision is made.";
         formMessage.hidden = false;
         applicationForm.reset();
         otherAmenityField.hidden = true;
         otherAmenityInput.required = false;
-      } catch (error) {
+      }).catch((error) => {
         formMessage.textContent = error.message || "The application could not be submitted. Please try again.";
         formMessage.classList.add("form-message--error");
         formMessage.hidden = false;
-      } finally {
+      }).then(() => {
         submitButton.disabled = false;
         submitButton.textContent = "Submit application";
-      }
+      });
     });

@@ -133,7 +133,13 @@ server.listen(0, "127.0.0.1", function () {
   http.get({ host: "127.0.0.1", port: port, path: "/" }, function (mapResponse) {
     assert.strictEqual(mapResponse.statusCode, 200);
     assert.strictEqual(mapResponse.headers["referrer-policy"], "strict-origin-when-cross-origin");
-    mapResponse.resume();
+    var mapHtml = "";
+    mapResponse.setEncoding("utf8");
+    mapResponse.on("data", function (chunk) {
+      mapHtml += chunk;
+    });
+    mapResponse.on("end", function () {
+      assert(mapHtml.includes("numbered circles group nearby parks"));
 
     http.get({ host: "127.0.0.1", port: port, path: "/admin" }, function (adminResponse) {
       assert.strictEqual(adminResponse.statusCode, 401);
@@ -158,8 +164,18 @@ server.listen(0, "127.0.0.1", function () {
             assert(parksHtml.includes('id="park-grid"'));
             assert(parksHtml.includes('<script src="park-map.js"></script>'));
 
-            console.log("Park application backend checks passed.");
-            server.close();
+            http.get({ host: "127.0.0.1", port: port, path: "/park-map.js" }, function (assetResponse) {
+              assert.strictEqual(assetResponse.statusCode, 200);
+              assert.strictEqual(assetResponse.headers["referrer-policy"], "strict-origin-when-cross-origin");
+              assetResponse.resume();
+
+              console.log("Park application backend checks passed.");
+              server.close();
+            }).on("error", function (error) {
+              console.error(error);
+              server.close();
+              process.exitCode = 1;
+            });
           });
         }).on("error", function (error) {
           console.error(error);
@@ -175,6 +191,7 @@ server.listen(0, "127.0.0.1", function () {
       console.error(error);
       server.close();
       process.exitCode = 1;
+    });
     });
   }).on("error", function (error) {
     console.error(error);
