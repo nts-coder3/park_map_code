@@ -2631,7 +2631,13 @@
       if (chipsNextButton && quickChips) {
         const updateChipsNext = () => {
           chipsNextButton.hidden = quickChips.scrollWidth <= quickChips.clientWidth + 1;
+          // fade the rail edge where more chips wait, so a chip at the edge reads as scrollable
+          const maxScroll = quickChips.scrollWidth - quickChips.clientWidth;
+          quickChips.toggleAttribute("data-more-start", quickChips.scrollLeft > 4);
+          quickChips.toggleAttribute("data-more-end", maxScroll > 1 && quickChips.scrollLeft < maxScroll - 4);
         };
+        quickChips.addEventListener("scroll", updateChipsNext, { passive: true });
+        new MutationObserver(updateChipsNext).observe(quickChips, { childList: true });
         chipsNextButton.addEventListener("click", () => {
           const atEnd = quickChips.scrollLeft + quickChips.clientWidth >= quickChips.scrollWidth - 4;
           quickChips.scrollTo({ left: atEnd ? 0 : quickChips.scrollLeft + quickChips.clientWidth * 0.8, behavior: reducedMotion() ? "auto" : "smooth" });

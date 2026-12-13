@@ -1370,6 +1370,19 @@ body[data-page="map"] .filter-bar {
   scroll-behavior: smooth;
 }
 .quick-chips::-webkit-scrollbar { display: none; }
+/* a soft fade on the edge where more chips wait, so a chip never looks cut off mid-word */
+.quick-chips[data-more-end] {
+  -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 40px), transparent);
+  mask-image: linear-gradient(to right, #000 calc(100% - 40px), transparent);
+}
+.quick-chips[data-more-start] {
+  -webkit-mask-image: linear-gradient(to left, #000 calc(100% - 40px), transparent);
+  mask-image: linear-gradient(to left, #000 calc(100% - 40px), transparent);
+}
+.quick-chips[data-more-start][data-more-end] {
+  -webkit-mask-image: linear-gradient(to right, transparent, #000 40px, #000 calc(100% - 40px), transparent);
+  mask-image: linear-gradient(to right, transparent, #000 40px, #000 calc(100% - 40px), transparent);
+}
 .chip { padding: 0 16px; }
 .chip-count {
   color: var(--color-text-muted);
