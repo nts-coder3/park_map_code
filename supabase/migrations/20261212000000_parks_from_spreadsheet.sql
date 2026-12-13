@@ -5,14 +5,14 @@
 
 do $$
 declare
-  has_rows boolean;
+  old_rows_exist boolean;
 begin
   if to_regclass('public.parks') is not null
      and not exists (select 1 from information_schema.columns
                      where table_schema = 'public' and table_name = 'parks' and column_name = 'seed_key') then
     -- dynamic SQL: a plain "select from public.parks" fails to compile when the table is missing
-    execute 'select exists (select 1 from public.parks)' into has_rows;
-    if has_rows then
+    execute 'select exists (select 1 from public.parks)' into old_rows_exist;
+    if old_rows_exist then
       raise exception 'public.parks already has rows; export them before running this migration';
     end if;
     drop table public.parks;
