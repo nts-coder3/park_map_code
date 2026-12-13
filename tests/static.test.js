@@ -238,7 +238,7 @@ test("NATH-005 and NATH-038: the search page starts without a made-up count and 
 test("NATH-043: the marker cluster files carry integrity hashes", function () {
   ["index.html", "search.html"].forEach(function (page) {
     var html = read(page);
-    var tags = html.match(/<(?:link|script)[^>]*cdnjs\.cloudflare\.com[^>]*>/g);
+    var tags = html.match(/<(?:link|script)[^>]*cdnjs\.cloudflare\.com[^>]*>/g).filter(function (tag) { return tag.indexOf('rel="preconnect"') === -1; });
     assert.equal(tags.length, 3, page);
     tags.forEach(function (tag) {
       assert.match(tag, /integrity="sha512-[A-Za-z0-9+/]+=*"/, tag);

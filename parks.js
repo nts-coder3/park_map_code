@@ -515,8 +515,20 @@ function formToValues(form) {
 function handleParks(request, response, app, h, method, pathname, requestUrl) {
   if (pathname === "/parks.json") {
     if (method !== "GET") return false;
+    // No database, or it cannot be reached: answer an empty list, not an error. The page
+    // (park-data.js) treats an empty list as "none" and keeps its built-in parks. Never
+    // cached, so the admin-managed parks return as soon as the database works.
+    var emptyList = function () {
+      var empty = "[]";
+      response.writeHead(200, {
+        "Content-Type": "application/json; charset=utf-8",
+        "Content-Length": Buffer.byteLength(empty),
+        "Cache-Control": "no-store"
+      });
+      response.end(empty);
+    };
     if (!app.parkStore) {
-      h.sendJson(response, 503, { error: "Park data is not available on this copy of the site." });
+      emptyList();
       return true;
     }
     h.settle(function () { return app.parkStore.listPublished(); }).then(function (rows) {
@@ -531,7 +543,7 @@ function handleParks(request, response, app, h, method, pathname, requestUrl) {
       response.end(body);
     }, function (error) {
       console.error("Could not load the parks:", error && error.message);
-      h.sendJson(response, 502, { error: "Park data could not be loaded." });
+      emptyList();
     });
     return true;
   }

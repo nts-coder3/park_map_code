@@ -350,10 +350,21 @@ test("Vercel: /parks.json reads every published park from Supabase, past the 100
   assert.equal((await call(handlers, "GET", "/api/park?route=admin/parks")).status, 503);
 });
 
-test("Vercel: /parks.json says 503 without Supabase, so the map keeps its built-in parks", async function () {
+test("Vercel: /parks.json answers 200 and [] without Supabase or when it is down, so the map keeps its built-in parks", async function (t) {
   var handlers = vercelApp.createVercelHandlers({});
   var response = await call(handlers, "GET", "/api/park?route=parks.json");
-  assert.equal(response.status, 503);
+  assert.equal(response.status, 200);
+  assert.equal(response.body, "[]");
+  assert.equal(response.headers.get("cache-control"), "no-store");
+  // Supabase set but unreachable (the fake is closed): same answer, never a 502.
+  var db = await fake.createFakeSupabase(SECRET);
+  var url = db.url;
+  await db.close();
+  var down = vercelApp.createVercelHandlers({ SUPABASE_URL: url, SUPABASE_SECRET_KEY: SECRET });
+  var failed = await call(down, "GET", "/api/park?route=parks.json");
+  assert.equal(failed.status, 200);
+  assert.equal(failed.body, "[]");
+  assert.equal(failed.headers.get("cache-control"), "no-store");
   var config = JSON.parse(fs.readFileSync(path.join(ROOT, "vercel.json"), "utf8"));
   assert.ok(config.rewrites.some(function (rule) {
     return rule.source === "/parks.json" && rule.destination === "/api/park?route=parks.json";
