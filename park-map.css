@@ -2256,7 +2256,10 @@ body[data-page="map"] .park-details-website {
     border-radius: 16px 16px 0 0;
     background: var(--color-surface);
     box-shadow: 0 -4px 16px rgba(24, 50, 40, 0.14);
-    transform: translateY(calc(100% - 392px));
+    /* Start height: 392px, but always leave the map a usable share on short phones
+       (keep in step with peekHeight() in park-map.js). */
+    transform: translateY(calc(100% - max(160px, min(392px, 100vh - 380px))));
+    transform: translateY(calc(100% - max(160px, min(392px, 100dvh - 380px))));
     transition: transform 0.25s ease;
   }
   body[data-page="map"] .map-shell[data-sheet="collapsed"] .sidebar { transform: translateY(calc(100% - 64px)); }

@@ -7,6 +7,8 @@ var test = require("node:test");
 var assert = require("assert");
 var http = require("http");
 var querystring = require("querystring");
+var os = require("os");
+var path = require("path");
 var backend = require("./server");
 var authModule = require("./admin-auth");
 
@@ -185,7 +187,7 @@ test("requireConfiguration names PARK_ADMIN_PASSWORD when it is missing or empty
 });
 
 test("the sign-in form end to end: one passkey field, wrong refused, right signs in, sign-out works", async function (t) {
-  var server = backend.createServer({ config: config, readApplications: function () { return []; } });
+  var server = backend.createServer({ config: config, applicationsFile: path.join(os.tmpdir(), "park-admin-test-" + process.pid, "applications.json") });
   await new Promise(function (resolve) { server.listen(0, "127.0.0.1", resolve); });
   t.after(function () { server.close(); });
   var port = server.address().port;

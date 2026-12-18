@@ -1620,7 +1620,9 @@
             restrooms: "restroom"
           }[word];
         })
-        .replace(/[^a-z0-9]+/g, " ")
+        // letters and digits of every script stay, so a search in Chinese, Korean or
+        // Russian is not wiped to nothing (which made every park "match")
+        .replace(/[^\p{L}\p{N}]+/gu, " ")
         .trim();
     }
 
@@ -1988,7 +1990,7 @@
       // a park opened from its pin stays open while it still matches, on any list page
       if (selectedParkId && !visibleParks.some((park) => park.id === selectedParkId)) {
         selectPark(null);
-        closeParkDetails({ keepFocus: true });
+        closeParkDetails({ keepFocus: true, replaceAddress: true });
       }
       updateParkMarkerLayers(fit);
     }
@@ -2055,6 +2057,49 @@
       currentPage = 1;
       phoneLimit = PAGE_SIZE;
       render(options);
+      writeFiltersToAddress();
+    }
+
+    // ------------------------------------------------------------------ the address bar
+    // The search, the filters and the open park live in the address, so a refresh keeps
+    // them and Back closes a park instead of leaving the map.
+
+    function addressWith(changes) {
+      const url = new URL(window.location.href);
+      Object.keys(changes).forEach((name) => {
+        url.searchParams.delete(name);
+        [].concat(changes[name] || []).forEach((value) => { if (value) url.searchParams.append(name, value); });
+      });
+      return url.pathname + url.search + url.hash;
+    }
+
+    function writeFiltersToAddress() {
+      if (document.body.dataset.page !== "map" || !window.history.replaceState) return;
+      const address = addressWith({
+        q: filters.query.trim(),
+        type: filters.type,
+        city: filters.city,
+        amenity: Array.from(activeAmenityTags)
+      });
+      try {
+        window.history.replaceState(window.history.state, "", address);
+      } catch (error) {
+        // some embedded views refuse history changes; the page works without them
+      }
+    }
+
+    function readFiltersFromAddress() {
+      const params = new URLSearchParams(window.location.search);
+      const type = params.get("type") || "";
+      if (type && sanitizedParks.some((park) => park.category === type)) {
+        filters.type = type;
+        if (typeFilter) typeFilter.value = type;
+      }
+      const city = params.get("city") || "";
+      if (city && sanitizedParks.some((park) => park.city === city)) filters.city = city;
+      params.getAll("amenity").forEach((term) => {
+        if (term && sanitizedParks.some((park) => parkHasAmenity(park, term))) activeAmenityTags.add(term);
+      });
     }
 
     function clearAllFilters() {
@@ -2299,12 +2344,20 @@
       return inset ? { paddingBottomRight: [0, inset] } : {};
     }
 
+    // How much of the phone list shows when it starts half open; matches the
+    // .sidebar transform in park-map.css (392px, less on short screens).
+    function peekHeight() {
+      return Math.max(160, Math.min(392, window.innerHeight - 380));
+    }
+
+    window.addEventListener("resize", () => updateMapInsets());
+
     function updateMapInsets() {
       if (!mapFrame) return;
       let inset = 0;
       if (phoneLayout() && appShell) {
         const sheet = appShell.dataset.sheet;
-        inset = sheet === "collapsed" ? 64 : sheet === "peek" ? 392 : 0;
+        inset = sheet === "collapsed" ? 64 : sheet === "peek" ? peekHeight() : 0;
         if (parkDetails && !parkDetails.hidden && sheet === "collapsed") inset += parkDetails.offsetHeight + 22;
       }
       mapFrame.style.setProperty("--map-bottom-inset", `${inset}px`);
@@ -2323,6 +2376,7 @@
       if (parkMap) parkMap.closePopup();
       if (phoneLayout() && appShell && appShell.dataset.sheet === "collapsed") setSheet("peek");
       updateMapInsets();
+      forgetParkInAddress(options && options.fromHistory, options && options.replaceAddress);
       // back to where the visitor was, so the keyboard does not start over
       if (!(options && options.keepFocus) && parkDetailsOpener && document.contains(parkDetailsOpener)) {
         parkDetailsOpener.focus({ preventScroll: true });
@@ -2380,17 +2434,62 @@
       parkDetailsNoWebsite.hidden = hasWebsite;
       parkDetailsWebsite.closest(".park-details-section").hidden = !hasWebsite;
 
-      parkDetailsOpener = opener || card;
+      parkDetailsOpener = opener && typeof opener === "object" ? opener : card;
       parkDetailsCard = card;
       parkDetails.hidden = false;
+      rememberParkInAddress(park.id, opener === "address");
       if (phoneLayout()) setSheet("collapsed");
       updateMapInsets();
       parkDetailsTitle.focus({ preventScroll: true });
     }
 
+    // Opening a park adds one history entry (Back closes it); opening another park while
+    // one is open only swaps the address. A park opened from a link (?park=) adds none.
+    function rememberParkInAddress(parkId, fromLink) {
+      if (document.body.dataset.page !== "map" || !window.history.pushState) return;
+      const address = addressWith({ park: parkId });
+      const state = window.history.state || {};
+      try {
+        if (fromLink || state.parkOpen) {
+          window.history.replaceState({ parkOpen: true, fromLink: Boolean(fromLink || state.fromLink) }, "", address);
+        } else {
+          window.history.pushState({ parkOpen: true }, "", address);
+        }
+      } catch (error) {
+        // the page works without the address
+      }
+    }
+
+    function forgetParkInAddress(fromHistory, replaceAddress) {
+      if (fromHistory || document.body.dataset.page !== "map") return;
+      const state = window.history.state || {};
+      if (!state.parkOpen) return;
+      try {
+        // a park closed because a filter hid it: the filters are written to this entry next
+        if (state.fromLink || replaceAddress) window.history.replaceState(null, "", addressWith({ park: "" }));
+        else window.history.back();
+      } catch (error) {
+        // the page works without the address
+      }
+    }
+
+    window.addEventListener("popstate", () => {
+      const state = window.history.state || {};
+      if (state.parkOpen) {
+        const parkId = new URLSearchParams(window.location.search).get("park");
+        const card = parkId && cardsById.get(parkId);
+        if (card && (!parkDetailsCard || parkDetailsCard !== card)) {
+          selectPark(parkId);
+          showParkDetails(card, "history");
+        }
+      } else if (parkDetails && !parkDetails.hidden) {
+        closeParkDetails({ fromHistory: true, keepFocus: true });
+      }
+    });
+
     const parkDetailsCloseButton = document.getElementById("park-details-close");
     if (parkDetailsCloseButton) {
-      parkDetailsCloseButton.addEventListener("click", closeParkDetails);
+      parkDetailsCloseButton.addEventListener("click", () => closeParkDetails());
     }
     document.addEventListener("keydown", (event) => {
       if (event.key !== "Escape" || (filtersDialog && filtersDialog.open)) return;
@@ -2597,6 +2696,7 @@
           filters.query = initialQuery;
         }
       }
+      readFiltersFromAddress();
       if (searchForm) {
         searchForm.addEventListener("submit", (event) => {
           event.preventDefault();
@@ -3072,7 +3172,7 @@
           render();
         }
         selectPark(linkedPark.park.id);
-        showParkDetails(linkedPark.card);
+        showParkDetails(linkedPark.card, "address");
         focusMarker(linkedPark.marker);
       }
 
@@ -3098,3 +3198,17 @@
 
     if (parkGrid && !parkMap) render();
     if (parkGrid) setSheet("peek");
+
+    // Links from the home page and the old pages: #search puts the cursor in the search
+    // box, #parks opens the park list (#explore is the map as it starts).
+    if (document.body.dataset.page === "map" && !(window.history.state && window.history.state.parkOpen)) {
+      if (window.location.hash === "#search" && searchInput) {
+        searchInput.focus({ preventScroll: true });
+      } else if (window.location.hash === "#parks" && parkGrid) {
+        if (phoneLayout()) setSheet("full");
+        if (parkCount) {
+          if (!parkCount.hasAttribute("tabindex")) parkCount.setAttribute("tabindex", "-1");
+          parkCount.focus({ preventScroll: !phoneLayout() });
+        }
+      }
+    }

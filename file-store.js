@@ -10,7 +10,14 @@ var path = require("path");
 var core = require("./park-app");
 
 function readApplications(file) {
-  var content = fs.readFileSync(file, "utf8");
+  var content;
+  try {
+    content = fs.readFileSync(file, "utf8");
+  } catch (error) {
+    // A fresh copy has no data folder yet: no file means no applications so far.
+    if (error.code === "ENOENT") return [];
+    throw error;
+  }
   var applications = JSON.parse(content);
   if (!Array.isArray(applications)) throw new Error("Application data must be a JSON array.");
   return applications;
@@ -18,6 +25,7 @@ function readApplications(file) {
 
 function writeApplications(applications, file) {
   var temporaryFile = file + ".tmp";
+  fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.writeFileSync(temporaryFile, JSON.stringify(applications, null, 2), { mode: 0o600 });
   fs.renameSync(temporaryFile, file);
 }
