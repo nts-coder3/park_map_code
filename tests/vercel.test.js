@@ -118,6 +118,26 @@ test(".vercelignore keeps the static site-status.js (and local data) out of the 
   ["/api", "/park-app.js", "/vercel-app.js", "/admin-auth.js", "/supabase-store.js"].forEach(function (entry) {
     assert.ok(!ignore.includes(entry), entry);
   });
+  // The local-only server files are not uploaded (not downloadable from the live site)...
+  ["/server.js", "/file-store.js"].forEach(function (entry) { assert.ok(ignore.includes(entry), entry); });
+  // ...and nothing the Function loads is left out.
+  var seen = {};
+  (function walk(file) {
+    if (seen[file]) return;
+    seen[file] = true;
+    var source = fs.readFileSync(file, "utf8");
+    var found = source.match(/require\("\.\.?\/[^"]+"\)/g) || [];
+    found.forEach(function (call) {
+      var target = path.resolve(path.dirname(file), call.slice(9, -2));
+      if (!/\.js$/.test(target)) target += ".js";
+      walk(target);
+    });
+  })(path.join(ROOT, "api", "park.js"));
+  Object.keys(seen).forEach(function (file) {
+    var entry = "/" + path.relative(ROOT, file).split(path.sep).join("/");
+    assert.ok(!ignore.includes(entry), entry + " is loaded by api/park.js");
+  });
+  assert.ok(seen[path.join(ROOT, "parks.js")], "the walk follows park-app.js to parks.js");
 });
 
 // ---------------------------------------------------------------- settings

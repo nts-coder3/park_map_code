@@ -11,5 +11,11 @@
 /tests
 /*.test.js
 /supabase
+
+# Local server only (node server.js): the Function does not load these, so they
+# are not served as downloadable files either. The files api/park.js does load
+# (vercel-app, park-app, parks, admin-auth, supabase-store) must stay.
+/server.js
+/file-store.js
 /.env
 /.env.*
